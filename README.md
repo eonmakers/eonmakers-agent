@@ -13,16 +13,18 @@ Our goal is to help you build experiences like this with tools you choose. You w
 
 We’ll publish the agent, setup instructions and examples here when they’re ready. In the meantime, [explore EonMakers](https://eonmakers.com/).
 
+## Source code
+
+We’ll make the source code of EonMakers AI Agent and EonMakers.org available on GitHub. The agent’s code will be published in this repository.
+
 ## Licence
 
-Copyright © 2026 Ntense AI Pty Ltd.
+**Non-commercial use, research and evaluation only.**
 
-Unless otherwise marked, our original written materials in this repository, including the documentation, agent instructions and prompts, are licensed under [Creative Commons Attribution-NonCommercial 4.0 International](https://creativecommons.org/licenses/by-nc/4.0/) (CC BY-NC 4.0). See the [full licence](LICENSE).
+Copyright © 2026 Ntense AI Pty Ltd. Ntense AI Pty Ltd is the licensor.
 
-You may share and adapt these materials for non-commercial purposes. Credit Ntense AI Pty Ltd, link to this repository and the licence, and indicate any changes.
+One [licence](LICENSE) covers this whole project: the source code, documentation, agent instructions and prompts. Third-party materials keep their own terms.
 
-> EonMakers AI Agent by Ntense AI Pty Ltd · [Source](https://github.com/eonmakers/eonmakers-agent) · [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)
+We don’t claim ownership of the work you create with the agent. Using the agent to create commercial work needs our permission first.
 
-Software, model weights, trademarks and third-party materials are outside this grant. Check their individual terms. Using the agent alone does not put your independently created work under this licence. If you include licensed material in a project you plan to sell, check that you have the necessary permissions.
-
-For commercial licensing enquiries, contact [support@ntense.ai](mailto:support@ntense.ai).
+For commercial use or redistribution, contact [support@ntense.ai](mailto:support@ntense.ai).
