@@ -42,7 +42,28 @@ The Licensor does not claim ownership of work you create with the
 Project. Creating that work must still be a use allowed by section 2,
 unless you have written permission.
 
-5. General terms
+5. Contributions
+
+A "Contribution" is any code, documentation or other material you submit
+to this repository, such as through a pull request. You may modify the
+Project and share your changes through GitHub to prepare and submit one.
+
+You keep ownership of your Contribution. By submitting it, you grant
+Ntense AI Pty Ltd a non-exclusive, worldwide, perpetual, irrevocable,
+royalty-free licence, which it may transfer and sublicense, to use,
+copy, modify, publish, distribute and commercialise your Contribution,
+and to license it to others on any terms. This includes any patent
+rights you hold that are needed to use your Contribution.
+
+You confirm that you have the right to grant this licence, and that you
+have identified any third-party material and its terms. If your employer
+or anyone else owns rights in the work, get their permission first. If
+you are under 18, a parent or guardian must agree.
+
+This section does not apply to works you submit for publication through
+EonMakers.com or EonMakers.org. Those have their own creator terms.
+
+6. General terms
 
 Keep this licence and all copyright notices with every copy. This
 licence ends if you break its terms and do not fix the breach within 30
@@ -57,6 +78,6 @@ cannot be excluded by law, including under the Australian Consumer Law.
 Materials previously published in this repository under CC BY-NC 4.0
 remain available under that licence in the versions then published.
 
-6. Commercial licences
+7. Commercial licences
 
 Contact Ntense AI Pty Ltd at support@ntense.ai.

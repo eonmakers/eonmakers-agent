@@ -17,6 +17,10 @@ We’ll publish the agent, setup instructions and examples here when they’re r
 
 We’ll make the source code of EonMakers AI Agent and EonMakers.org available on GitHub. The agent’s code will be published in this repository.
 
+## Contributing
+
+Contributions are welcome. You keep ownership of what you contribute. By contributing, you grant Ntense AI Pty Ltd a **non-exclusive** licence to use, modify, distribute and commercialise it. Read the [contributing guide](CONTRIBUTING.md) before you start.
+
 ## Licence
 
 **Non-commercial use, research and evaluation only.**
