@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cut a video · eon</title>
+<style>
+  :root {
+    --bg: #0f0f0f; --panel: #1b1b1b; --panel2: #262626; --line: #3a3a3a;
+    --text: #f1f1f1; --muted: #a8a8a8; --accent: #3ea6ff; --cut: #ff4e45; --ok: #2ba640;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header .file { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  header .file b { color: var(--text); font-weight: 500; }
+  .fname { background: none; border: 1px dashed transparent; border-radius: 4px; padding: 1px 6px; color: var(--text);
+           font-weight: 500; cursor: text; }
+  .fname:hover { border-color: #666; }
+  .fname.renamed { color: var(--accent); }
+  .fname-input { background: var(--bg); color: var(--text); border: 1px solid var(--accent); border-radius: 4px;
+                 padding: 2px 6px; font: inherit; width: min(420px, 45vw); }
+  main { padding: 14px 20px 30px; max-width: 1500px; margin: 0 auto; }
+  .stage { display: flex; justify-content: center; background: #000; border-radius: 8px; overflow: hidden; position: relative; }
+  video { max-height: 52vh; max-width: 100%; display: block; }
+  .badge { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.7); padding: 3px 8px;
+           border-radius: 4px; font-size: 12px; display: none; }
+  .badge.on { display: block; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  .spacer { flex: 1; }
+  button, select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 18px;
+           padding: 6px 14px; font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: #666; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #0b0b0b; font-weight: 600; }
+  button.danger { color: var(--cut); }
+  button.icon { border-radius: 50%; width: 36px; height: 36px; padding: 0; font-size: 15px; }
+  button[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; }
+  .time { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .time b { color: var(--text); font-weight: 500; }
+  .stat { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  /* timeline */
+  .timeline { margin-top: 10px; user-select: none; -webkit-user-select: none; }
+  .zoombar { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+  .zoombar button { padding: 2px 10px; min-width: 32px; }
+  .zoombar #zoomLabel { min-width: 36px; text-align: center; }
+  .tl-scroll { overflow-x: auto; overflow-y: hidden; padding: 12px 12px 14px; margin: 0 -12px; }
+  .tl-inner { width: 100%; }
+  .ruler { position: relative; height: 18px; font-size: 11px; color: var(--muted); }
+  .ruler span { position: absolute; transform: translateX(-50%); top: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ruler span:first-child { transform: none; }
+  .track { position: relative; height: 122px; background: var(--panel); border-radius: 6px; cursor: pointer; overflow: visible; }
+  .thumbs { position: absolute; top: 0; left: 0; right: 0; height: 72px; display: flex; overflow: hidden; border-radius: 6px 6px 0 0; }
+  .wave-lane { position: absolute; top: 74px; left: 0; right: 0; bottom: 0; background: #141a22; border-radius: 0 0 6px 6px;
+               overflow: hidden; pointer-events: none; }
+  .wave-lane canvas { position: absolute; top: 0; height: 100%; }
+  .wave-lane span { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 11px; }
+  .thumbs img { height: 100%; flex: 1 1 0; min-width: 0; object-fit: cover; opacity: .85; pointer-events: none; }
+  .keys { position: absolute; left: 0; right: 0; bottom: -7px; height: 6px; pointer-events: none; }
+  .keys i { position: absolute; width: 1px; height: 6px; background: #8a8a8a; }
+  .cut { position: absolute; top: 0; bottom: 0; border-radius: 3px; cursor: pointer;
+         background: repeating-linear-gradient(135deg, rgba(255,78,69,.55) 0 6px, rgba(30,0,0,.6) 6px 12px);
+         border: 2px solid var(--cut); }
+  .cut:hover { background: repeating-linear-gradient(135deg, rgba(255,78,69,.7) 0 6px, rgba(40,0,0,.7) 6px 12px); }
+  .cut .x { position: absolute; top: -11px; right: -11px; width: 22px; height: 22px; border-radius: 50%;
+            background: var(--cut); color: #fff; font-size: 13px; line-height: 20px; text-align: center; border: 0; padding: 0; }
+  .sel { position: absolute; top: -3px; bottom: -3px; border: 3px solid var(--accent); border-radius: 4px;
+         background: rgba(62,166,255,.18); pointer-events: none; }
+  .handle { position: absolute; top: -8px; bottom: -8px; width: 16px; margin-left: -8px; cursor: ew-resize;
+            display: flex; align-items: center; justify-content: center; z-index: 3; touch-action: none; }
+  .handle::before { content: ""; width: 10px; height: 100%; background: var(--accent); border-radius: 3px; }
+  .handle::after { content: ""; position: absolute; width: 2px; height: 22px; background: #0b0b0b; border-radius: 1px; }
+  .handle .tip { position: absolute; bottom: calc(100% + 6px); background: var(--accent); color: #0b0b0b; font-size: 11px;
+                 font-weight: 600; padding: 2px 6px; border-radius: 3px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .playhead { position: absolute; top: -12px; bottom: -12px; width: 2px; margin-left: -1px; background: #fff; z-index: 4;
+              pointer-events: none; }
+  .playhead::before { content: ""; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top: 8px solid #fff; }
+
+  /* frame cards and list */
+  .grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; margin-top: 22px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .card h2 { font-size: 13px; margin: 0 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .frames { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .frame { display: flex; flex-direction: column; gap: 6px; }
+  .frame .img { background: #000; border-radius: 4px; display: flex; align-items: center; justify-content: center;
+                height: 170px; overflow: hidden; }
+  .frame img { max-width: 100%; max-height: 100%; }
+  .frame .cap { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+  .frame .cap span { color: var(--muted); }
+  .frame .cap b { font-variant-numeric: tabular-nums; font-weight: 500; }
+  .frame .btns { display: flex; gap: 6px; }
+  .frame .btns button { padding: 2px 9px; font-size: 12px; }
+  .empty { color: var(--muted); padding: 20px 0; text-align: center; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td button { padding: 2px 10px; font-size: 12px; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+  .msg { margin-top: 12px; padding: 10px 14px; border-radius: 6px; display: none; white-space: pre-wrap; }
+  .msg.on { display: block; }
+  .msg.err { background: #3a1210; border: 1px solid var(--cut); }
+  .msg.ok { background: #0f2e15; border: 1px solid var(--ok); }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+           padding: 0; width: min(760px, 92vw); }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  .pick-head { display: flex; gap: 8px; padding: 14px; border-bottom: 1px solid var(--line); align-items: center; }
+  .pick-head h2 { margin: 0 8px 0 0; font-size: 15px; }
+  .pick-head input { flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+                     padding: 6px 10px; font: inherit; min-width: 0; }
+  .pick-list { height: min(55vh, 480px); overflow: auto; padding: 6px 0; }
+  .pick-list .ent { display: flex; gap: 10px; align-items: center; padding: 7px 16px; cursor: pointer; }
+  .pick-list .ent:hover, .pick-list .ent.cur { background: var(--panel2); }
+  .pick-list .ent .ico { width: 18px; text-align: center; }
+  .pick-list .ent .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pick-list .ent .meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pick-foot { display: flex; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); align-items: center; }
+  .pick-foot .stat { flex: 1; font-size: 12px; }
+  .noinput .stage, .noinput .editor, .noinput .transport { display: none !important; }
+  .noinput-only { display: none; }
+  .noinput .noinput-only { display: block; }
+  .saved .editor { display: none; }
+  .saved-only { display: none; }
+  .saved .saved-only { display: flex; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Cut a video</h1>
+  <div class="file" id="file"></div>
+  <label class="stat">Save mode
+    <select id="mode" title="How Save joins the kept parts">
+      <option value="copy">Lossless (no re-encode, keyframe snap)</option>
+      <option value="reencode">Frame-accurate (re-encode)</option>
+    </select>
+  </label>
+  <button id="open" title="Open another video (saves back to the same file)">Open…</button>
+  <button id="quit" title="Stop this page">Quit</button>
+</header>
+<main id="app">
+  <div class="stage">
+    <video id="video" preload="auto" playsinline></video>
+    <div class="badge" id="badge">Preview: cuts skipped</div>
+  </div>
+
+  <div class="empty noinput-only" style="padding: 80px 0">
+    No video open. <button id="open2" class="primary">Open a video…</button>
+  </div>
+
+  <div class="row transport">
+    <button class="icon" id="prev" title="Previous frame (←)">⏮</button>
+    <button class="icon" id="play" title="Play / pause (Space)">▶</button>
+    <button class="icon" id="next" title="Next frame (→)">⏭</button>
+    <span class="time" id="clock"></span>
+    <span class="spacer"></span>
+    <span class="stat editor" id="length"></span>
+  </div>
+
+  <div class="editor">
+    <div class="timeline">
+      <div class="zoombar">
+        <span class="stat" id="zoomRange"></span>
+        <button id="zoomOut" title="Zoom out (-)">−</button>
+        <span class="stat" id="zoomLabel">1×</span>
+        <button id="zoomIn" title="Zoom in (+)">+</button>
+        <button id="zoomFit" title="Show the whole video (0)">Fit</button>
+      </div>
+      <div class="tl-scroll" id="tlScroll"><div class="tl-inner" id="tlInner">
+      <div class="ruler" id="ruler"></div>
+      <div class="track" id="track">
+        <div class="thumbs" id="thumbs"></div>
+        <div class="wave-lane"><canvas id="wave"></canvas><span id="waveNote">Loading audio…</span></div>
+        <div id="cuts"></div>
+        <div class="sel" id="sel" hidden></div>
+        <div class="handle" id="hStart" hidden><span class="tip" id="tipStart"></span></div>
+        <div class="handle" id="hEnd" hidden><span class="tip" id="tipEnd"></span></div>
+        <div class="keys" id="keys"></div>
+        <div class="playhead" id="playhead"></div>
+      </div>
+      </div></div>
+    </div>
+
+    <div class="row" style="margin-top: 22px">
+      <button id="newCut" title="Start a new cut at the playhead (N)">✂ New cut</button>
+      <button id="setStart" title="Move the start handle to the playhead (I)">Set start (I)</button>
+      <button id="setEnd" title="Move the end handle to the playhead (O)">Set end (O)</button>
+      <button id="commit" class="primary" title="Mark the selection as removed (Enter)" disabled>Cut selection ✓</button>
+      <button id="cancel" title="Drop the selection (Esc)" disabled>Cancel</button>
+      <button id="playSel" title="Play only the selected part, then stop (S)" disabled>▶ Play selection</button>
+      <span class="spacer"></span>
+      <button id="preview" aria-pressed="false" title="Play while skipping every cut (P)">▶ Preview</button>
+      <button id="reset" class="danger" title="Remove every cut">Reset</button>
+      <button id="save" class="primary" title="Remove the cuts and write the file" disabled>Save</button>
+    </div>
+  </div>
+
+  <div class="row saved-only">
+    <span class="stat">Playing the saved file.</span>
+    <span class="spacer"></span>
+    <button id="editAgain">Edit again</button>
+    <button id="open3">Open another…</button>
+    <button id="quit2" class="primary">Done</button>
+  </div>
+
+  <div class="msg" id="msg"></div>
+
+  <div class="grid editor">
+    <div class="card">
+      <h2>Selection frames</h2>
+      <div class="frames">
+        <div class="frame">
+          <div class="img"><img id="imgStart" alt=""></div>
+          <div class="cap"><span>Start · first removed</span><b id="capStart">–</b></div>
+          <div class="btns"><button data-nudge="s,-1">◀</button><button data-nudge="s,1">▶</button><button data-go="s">Go</button></div>
+        </div>
+        <div class="frame">
+          <div class="img"><img id="imgEnd" alt=""></div>
+          <div class="cap"><span id="capEndLabel">End · first kept</span><b id="capEnd">–</b></div>
+          <div class="btns"><button data-nudge="e,-1">◀</button><button data-nudge="e,1">▶</button><button data-go="e">Go</button></div>
+        </div>
+      </div>
+      <div class="note" id="modeNote"></div>
+    </div>
+    <div class="card">
+      <h2>Cuts</h2>
+      <div id="list"></div>
+      <div class="note">
+        <kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> frame (<kbd>Shift</kbd> 1 s) · <kbd>,</kbd><kbd>.</kbd> keyframe ·
+        <kbd>N</kbd> new cut · <kbd>I</kbd>/<kbd>O</kbd> start/end · <kbd>Enter</kbd> cut · <kbd>Esc</kbd> cancel · <kbd>P</kbd> preview · <kbd>S</kbd> play selection · <kbd>+</kbd>/<kbd>−</kbd>/<kbd>0</kbd> zoom (or pinch / Ctrl+scroll on the strip).
+        Click a red region to edit it.
+      </div>
+    </div>
+  </div>
+</main>
+
+<dialog id="picker">
+  <div class="pick-head">
+    <h2>Open video</h2>
+    <button id="pickUp" title="Parent folder">↑</button>
+    <input id="pickPath" spellcheck="false" placeholder="Folder or video path" title="Type a folder or a video path, then Enter">
+    <button id="pickGo">Go</button>
+  </div>
+  <div class="pick-list" id="pickList"></div>
+  <div class="pick-foot">
+    <span class="stat" id="pickNote">The video saves back to the same name in the same folder.</span>
+    <button id="pickCancel">Cancel</button>
+  </div>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const video = $("video"), track = $("track");
+let info = null;
+let cuts = [];          // committed cuts [{s, e}], sorted, merged
+let draft = null;       // the selection being edited {s, e, from}
+let previewing = false;
+let saving = false;
+const tab = crypto.getRandomValues(new Uint32Array(2)).join("");   // the server follows the newest tab
+
+// ------------------------------------------------------------------ time helpers
+const EPS = 1e-6;
+function fmt(t) {
+  t = Math.max(0, t);
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+  const ss = s.toFixed(3).padStart(6, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${String(m).padStart(2, "0")}:${ss}`;
+}
+const frameOf = (t) => Math.round(t * info.fps);
+const mode = () => $("mode").value;
+function snapPoints() {
+  if (mode() !== "copy") return null;
+  const pts = new Set([0, ...info.keyframes, info.duration]);
+  return [...pts].filter((p) => p <= info.duration + EPS).sort((a, b) => a - b);
+}
+let points = null;
+function snap(t) {
+  t = Math.min(Math.max(t, 0), info.duration);
+  if (points) {
+    let lo = 0, hi = points.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; (points[mid] <= t ? (lo = mid) : (hi = mid)); }
+    return (t - points[lo] <= points[hi] - t) ? points[lo] : points[hi];
+  }
+  if (info.duration - t < 0.5 / info.fps) return info.duration;
+  return Math.min(Math.round(t * info.fps) / info.fps, info.duration);
+}
+function stepPoint(t, dir) {        // next/previous snap point (keyframe, or frame in re-encode mode)
+  if (!points) return snap(t + dir / info.fps);
+  if (dir > 0) return points.find((p) => p > t + EPS) ?? info.duration;
+  return [...points].reverse().find((p) => p < t - EPS) ?? 0;
+}
+function merge(list) {
+  const sorted = list.filter((c) => c.e - c.s > EPS).map((c) => ({ s: c.s, e: c.e })).sort((a, b) => a.s - b.s);
+  const out = [];
+  for (const c of sorted) {
+    if (out.length && c.s <= out[out.length - 1].e + EPS) out[out.length - 1].e = Math.max(out[out.length - 1].e, c.e);
+    else out.push(c);
+  }
+  return out;
+}
+const allCuts = () => merge(draft ? [...cuts, draft] : cuts);
+const xToTime = (clientX) => {
+  const r = track.getBoundingClientRect();
+  return Math.min(Math.max((clientX - r.left) / r.width, 0), 1) * info.duration;
+};
+const pct = (t) => `${(t / info.duration) * 100}%`;
+const frameTime = (t) => Math.min(t, Math.max(info.duration - 0.5 / info.fps, 0));
+
+// ------------------------------------------------------------------ rendering
+function renderRuler() {
+  const w = track.clientWidth, d = info.duration;
+  const steps = [0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+  const step = steps.find((s) => (w / d) * s >= 80) ?? 3600;
+  const label = (t) => step >= 1 ? fmt(t).replace(/\.\d+$/, "") : fmt(t).replace(/(\.\d{1,2}?)0*$/, "$1").replace(/\.$/, "");
+  let html = "";
+  for (let i = 0; i * step <= d + EPS; i++) html += `<span style="left:${pct(i * step)}">${label(i * step)}</span>`;
+  $("ruler").innerHTML = html;
+}
+// Thumbnails sit on a grid that halves with each zoom step, so zooming reuses
+// the frames already made; only the ones in or near view are requested.
+let thumbBase = 0;
+function renderThumbs() {
+  const h = $("thumbs").clientHeight, aspect = (info.width || 16) / (info.height || 9);
+  if (!thumbBase || zoom === 1) thumbBase = Math.max(4, Math.min(80, Math.round(track.clientWidth / zoom / (h * aspect))));
+  const n = Math.min(thumbBase * zoom, Math.max(Math.round(info.duration * info.fps), 1));
+  let html = "";
+  for (let i = 0; i < n; i++) {
+    const t = (i * info.duration) / n;
+    html += `<img data-src="/frame?t=${t.toFixed(3)}&h=${Math.round(h * devicePixelRatio)}&v=${info.version}">`;
+  }
+  $("thumbs").innerHTML = html;
+  loadVisibleThumbs();
+}
+function loadVisibleThumbs() {
+  const imgs = $("thumbs").children; if (!imgs.length) return;
+  const sc = $("tlScroll"), w = track.clientWidth, n = imgs.length;
+  const from = Math.floor(((sc.scrollLeft - sc.clientWidth) / w) * n);
+  const to = Math.ceil(((sc.scrollLeft + 2 * sc.clientWidth) / w) * n);
+  for (let i = Math.max(from, 0); i < Math.min(to, n); i++) {
+    if (!imgs[i].src) imgs[i].src = imgs[i].dataset.src;
+  }
+}
+function renderKeys() {
+  if (mode() !== "copy" || info.keyframes.length > track.clientWidth / 3) { $("keys").innerHTML = ""; return; }
+  $("keys").innerHTML = info.keyframes.map((k) => `<i style="left:${pct(k)}"></i>`).join("");
+}
+function renderCuts() {
+  $("cuts").innerHTML = cuts.map((c, i) =>
+    `<div class="cut" data-i="${i}" style="left:${pct(c.s)};width:${pct(c.e - c.s)}" title="${fmt(c.s)} – ${fmt(c.e)} · click to edit">` +
+    `<button class="x" data-del="${i}" title="Remove this cut">×</button></div>`).join("");
+  const list = allCuts();
+  const removed = list.reduce((a, c) => a + c.e - c.s, 0);
+  $("length").innerHTML = `Original ${fmt(info.duration)} · removed <b style="color:var(--cut)">${fmt(removed)}</b> · new length <b>${fmt(info.duration - removed)}</b>`;
+  $("list").innerHTML = cuts.length ? `<table><tr><th>#</th><th>Start</th><th>End</th><th>Length</th><th></th></tr>` +
+    cuts.map((c, i) => `<tr><td>${i + 1}</td><td>${fmt(c.s)}</td><td>${fmt(c.e)}</td><td>${fmt(c.e - c.s)}</td>` +
+      `<td style="text-align:right"><button data-edit="${i}">Edit</button> <button data-del="${i}" class="danger">Remove</button></td></tr>`).join("") + `</table>`
+    : `<div class="empty">No cuts yet. Press <b>✂ New cut</b>, drag the blue handles, then <b>Cut selection</b>.</div>`;
+  $("save").disabled = saving || list.length === 0;
+  $("reset").disabled = list.length === 0;
+  keepMarks();
+}
+// The server holds the unsaved cuts, so a reload or a new tab goes on with them.
+let kept = "null";
+function keepMarks() {
+  if (!info?.loaded || saving || document.body.classList.contains("saved")) return;
+  const marks = cuts.length || draft ? { cuts, draft } : null, text = JSON.stringify(marks);
+  if (text === kept) return;
+  kept = text;
+  fetch("/api/marks", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version: info.version, tab, marks }) }).catch(() => { kept = ""; });
+}
+let frameTimer = 0;
+function renderDraft(updateFrames = true) {
+  const on = !!draft;
+  for (const id of ["sel", "hStart", "hEnd"]) $(id).hidden = !on;
+  $("commit").disabled = !on; $("cancel").disabled = !on; $("playSel").disabled = !on;
+  for (const b of document.querySelectorAll("[data-nudge],[data-go]")) b.disabled = !on;
+  if (!on) {
+    $("imgStart").removeAttribute("src"); $("imgEnd").removeAttribute("src");
+    $("capStart").textContent = "–"; $("capEnd").textContent = "–";
+    renderCuts(); return;
+  }
+  $("sel").style.left = pct(draft.s); $("sel").style.width = pct(draft.e - draft.s);
+  $("hStart").style.left = pct(draft.s); $("hEnd").style.left = pct(draft.e);
+  $("tipStart").textContent = `${fmt(draft.s)} · f${frameOf(draft.s)}`;
+  $("tipEnd").textContent = `${fmt(draft.e)} · f${frameOf(draft.e)}`;
+  $("capStart").textContent = `${fmt(draft.s)} · frame ${frameOf(draft.s)}`;
+  const atEnd = draft.e >= info.duration - EPS;
+  $("capEndLabel").textContent = atEnd ? "End · cut to end of video" : "End · first kept";
+  $("capEnd").textContent = `${fmt(draft.e)} · frame ${frameOf(draft.e)}`;
+  if (updateFrames) {
+    clearTimeout(frameTimer);
+    frameTimer = setTimeout(() => {
+      if (!draft) return;
+      const h = Math.round(170 * devicePixelRatio);
+      $("imgStart").src = `/frame?t=${frameTime(draft.s).toFixed(4)}&h=${h}&v=${info.version}`;
+      $("imgEnd").src = `/frame?t=${frameTime(draft.e).toFixed(4)}&h=${h}&v=${info.version}`;
+    }, 120);
+  }
+  renderCuts();
+}
+function renderClock() {
+  const t = video.currentTime || 0;
+  $("clock").innerHTML = `<b>${fmt(t)}</b> / ${fmt(info.duration)} · frame ${frameOf(t)}`;
+  $("playhead").style.left = pct(Math.min(t, info.duration));
+  $("play").textContent = video.paused ? "▶" : "❚❚";
+}
+function renderMode() {
+  points = snapPoints();
+  const gaps = info.keyframes.slice(1).map((k, i) => k - info.keyframes[i]);
+  const avg = gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : info.duration;
+  $("modeNote").innerHTML = mode() === "copy"
+    ? `Lossless: handles snap to the ${info.keyframes.length} keyframes (tick marks, about every ${avg.toFixed(1)} s). ` +
+      `Save joins the kept parts with a stream copy: no quality loss and done in seconds.`
+    : `Frame-accurate: handles move by single frames. Save re-encodes the whole video (H.264 CRF 17, AAC 192k), which takes longer.`;
+  renderKeys();
+}
+function renderAll() {
+  zoom = Math.min(zoom, maxZoom()); $("tlInner").style.width = `${zoom * 100}%`;
+  renderRuler(); renderThumbs(); renderMode(); renderDraft(); renderClock(); renderZoom(); drawWave();
+}
+
+// ------------------------------------------------------------------ audio wave
+// Peaks come from /wave (one 0-255 value per bin, `rate` bins a second). The
+// canvas only covers the part of the strip in view and is redrawn on scroll
+// and zoom, so it stays sharp at any zoom level.
+let wave = null;
+async function loadWave() {
+  wave = null; drawWave();
+  if (!info.audio_codecs.length) { $("waveNote").textContent = "No audio track"; return; }
+  $("waveNote").textContent = "Loading audio…";
+  const version = info.version;
+  try {
+    const r = await fetch(`/wave?v=${version}`);
+    const res = await r.json();
+    if (!r.ok) throw new Error(res.error || r.statusText);
+    if (info.version !== version) return;
+    const bin = atob(res.peaks), peaks = new Uint8Array(bin.length);
+    let max = 1;
+    for (let i = 0; i < bin.length; i++) { peaks[i] = bin.charCodeAt(i); if (peaks[i] > max) max = peaks[i]; }
+    wave = { rate: res.rate, offset: res.offset, peaks, max };
+    $("waveNote").textContent = "";
+  } catch (err) {
+    $("waveNote").textContent = `No waveform: ${err.message}`;
+  }
+  drawWave();
+}
+function drawWave() {
+  const c = $("wave"), sc = $("tlScroll"), W = track.clientWidth;
+  if (!W) return;
+  const width = Math.min(sc.clientWidth, W);
+  const left = Math.min(Math.max(sc.scrollLeft - PAD, 0), W - width);
+  const dpr = devicePixelRatio, H = c.parentElement.clientHeight;
+  c.style.left = `${left}px`; c.style.width = `${width}px`;
+  c.width = Math.round(width * dpr); c.height = Math.round(H * dpr);
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (!wave) return;
+  const mid = c.height / 2, scale = (c.height / 2 - dpr) / wave.max;
+  const secPerPx = info.duration / (W * dpr), n = wave.peaks.length;
+  ctx.fillStyle = "rgba(255,255,255,.12)";
+  ctx.fillRect(0, Math.floor(mid), c.width, 1);
+  ctx.fillStyle = "#6fb1ef";
+  for (let x = 0; x < c.width; x++) {
+    const t0 = (left * dpr + x) * secPerPx - wave.offset;
+    let b0 = Math.floor(t0 * wave.rate), b1 = Math.floor((t0 + secPerPx) * wave.rate);
+    if (b1 <= b0) b1 = b0 + 1;
+    if (b1 <= 0 || b0 >= n) continue;
+    let peak = 0;
+    for (let b = Math.max(b0, 0); b < Math.min(b1, n); b++) if (wave.peaks[b] > peak) peak = wave.peaks[b];
+    const h = Math.max(peak * scale, peak ? dpr * 0.5 : 0);
+    if (h) ctx.fillRect(x, mid - h, 1, 2 * h);
+  }
+}
+
+// ------------------------------------------------------------------ zoom
+let zoom = 1;
+const PAD = 12;   // .tl-scroll horizontal padding
+function maxZoom() {   // up to ~16 px per frame
+  const view = $("tlScroll").clientWidth - 2 * PAD;
+  let z = 1;
+  while (z < 512 && (view * z * 2) / (info.duration * info.fps) <= 16) z *= 2;
+  return z;
+}
+function visibleRange() {
+  const sc = $("tlScroll"), w = track.clientWidth || 1;
+  const a = ((sc.scrollLeft) / w) * info.duration;
+  const b = ((sc.scrollLeft + sc.clientWidth - 2 * PAD) / w) * info.duration;
+  return [Math.max(a, 0), Math.min(b, info.duration)];
+}
+function renderZoom() {
+  const max = maxZoom();
+  $("zoomLabel").textContent = `${zoom}×`;
+  $("zoomIn").disabled = zoom >= max; $("zoomOut").disabled = zoom <= 1; $("zoomFit").disabled = zoom <= 1;
+  const [a, b] = visibleRange();
+  $("zoomRange").textContent = zoom > 1 ? `Showing ${fmt(a)} – ${fmt(b)}` : "";
+}
+function setZoom(z, anchorT, anchorX) {
+  z = Math.min(Math.max(z, 1), maxZoom());
+  if (z === zoom) return;
+  const sc = $("tlScroll");
+  if (anchorT === undefined) {      // keep the playhead in place if it is in view, else the middle
+    const [a, b] = visibleRange(), t = video.currentTime;
+    anchorT = t >= a && t <= b ? t : (a + b) / 2;
+  }
+  const x = anchorX ?? (anchorT / info.duration) * track.clientWidth - sc.scrollLeft;
+  zoom = z;
+  $("tlInner").style.width = `${z * 100}%`;
+  sc.scrollLeft = (anchorT / info.duration) * track.clientWidth - x;
+  renderRuler(); renderThumbs(); renderKeys(); renderZoom(); drawWave();
+}
+function reveal(t) {                // scroll so time t is in view
+  if (zoom <= 1) return;
+  const sc = $("tlScroll"), x = (t / info.duration) * track.clientWidth;
+  if (x < sc.scrollLeft + 20 || x > sc.scrollLeft + sc.clientWidth - 2 * PAD - 20) sc.scrollLeft = x - sc.clientWidth * 0.15;
+}
+$("zoomIn").onclick = () => setZoom(zoom * 2);
+$("zoomOut").onclick = () => setZoom(zoom / 2);
+$("zoomFit").onclick = () => setZoom(1);
+$("tlScroll").addEventListener("scroll", () => { loadVisibleThumbs(); renderZoom(); drawWave(); });
+let wheelAcc = 0;
+$("tlScroll").addEventListener("wheel", (e) => {
+  if (!info?.loaded) return;
+  if (e.ctrlKey || e.metaKey) {     // pinch or Ctrl+wheel: zoom around the pointer
+    e.preventDefault();
+    wheelAcc += e.deltaY;
+    if (Math.abs(wheelAcc) < 40) return;
+    const r = $("tlScroll").getBoundingClientRect();
+    setZoom(wheelAcc < 0 ? zoom * 2 : zoom / 2, xToTime(e.clientX), e.clientX - r.left - PAD);
+    wheelAcc = 0;
+  } else if (zoom > 1 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {   // mouse wheel scrolls sideways
+    e.preventDefault();
+    $("tlScroll").scrollLeft += e.deltaY;
+  }
+}, { passive: false });
+function edgeScroll(clientX) {      // dragging near an edge of the zoomed strip scrolls it
+  if (zoom <= 1) return;
+  const r = $("tlScroll").getBoundingClientRect();
+  if (clientX > r.right - 40) $("tlScroll").scrollLeft += 24;
+  else if (clientX < r.left + 40) $("tlScroll").scrollLeft -= 24;
+}
+
+// ------------------------------------------------------------------ editing
+function seek(t, show = false) {
+  video.currentTime = frameTime(Math.min(Math.max(t, 0), info.duration));
+  if (show) reveal(video.currentTime);
+  renderClock();
+}
+function newDraft(at) {
+  const t = at ?? video.currentTime;
+  let s = snap(t), e = snap(Math.min(s + Math.max(2, info.duration / 20), info.duration));
+  if (e - s < EPS) e = stepPoint(s, 1);
+  if (e - s < EPS) s = stepPoint(e, -1);
+  draft = { s, e, from: null };
+  renderDraft();
+}
+function editCut(i) {
+  if (draft) commit();
+  const c = cuts.splice(i, 1)[0];
+  draft = { s: c.s, e: c.e, from: { ...c } };
+  renderDraft(); seek(c.s, true);
+}
+function commit() {
+  if (!draft) return;
+  if (draft.e - draft.s > EPS) cuts = merge([...cuts, draft]);
+  draft = null; renderDraft();
+}
+function cancel() {
+  if (!draft) return;
+  if (draft.from) cuts = merge([...cuts, draft.from]);
+  draft = null; renderDraft();
+}
+function setEdge(which, t) {
+  if (!draft) newDraft(t);
+  t = snap(t);
+  if (which === "s") {      // moving past the other handle pushes it along
+    draft.s = t;
+    if (draft.e - t < EPS) draft.e = stepPoint(t, 1);
+    if (draft.e - draft.s < EPS) draft.s = stepPoint(draft.e, -1);
+  } else {
+    draft.e = t;
+    if (t - draft.s < EPS) draft.s = stepPoint(t, -1);
+    if (draft.e - draft.s < EPS) draft.e = stepPoint(draft.s, 1);
+  }
+  renderDraft();
+}
+
+// handle dragging: the player shows the frame under the handle
+function dragHandle(which, ev) {
+  ev.preventDefault(); ev.stopPropagation();
+  video.pause();
+  const el = ev.currentTarget; el.setPointerCapture(ev.pointerId);
+  const move = (e) => {
+    edgeScroll(e.clientX);
+    let t = snap(xToTime(e.clientX));
+    if (which === "s") draft.s = Math.min(t, stepPoint(draft.e, -1));
+    else draft.e = Math.max(t, stepPoint(draft.s, 1));
+    renderDraft();
+    seek(which === "s" ? draft.s : draft.e);
+  };
+  const up = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); renderDraft(); };
+  el.addEventListener("pointermove", move); el.addEventListener("pointerup", up);
+}
+$("hStart").addEventListener("pointerdown", (e) => dragHandle("s", e));
+$("hEnd").addEventListener("pointerdown", (e) => dragHandle("e", e));
+
+// scrub on the track; click a cut to edit it
+track.addEventListener("pointerdown", (ev) => {
+  const del = ev.target.closest("[data-del]");
+  if (del) { ev.stopPropagation(); cuts.splice(+del.dataset.del, 1); renderCuts(); return; }
+  const cut = ev.target.closest(".cut");
+  if (cut) { editCut(+cut.dataset.i); return; }
+  track.setPointerCapture(ev.pointerId);
+  const wasPlaying = !video.paused; video.pause();
+  const move = (e) => { edgeScroll(e.clientX); seek(xToTime(e.clientX)); };
+  move(ev);
+  const up = () => { track.removeEventListener("pointermove", move); track.removeEventListener("pointerup", up); if (wasPlaying) video.play(); };
+  track.addEventListener("pointermove", move); track.addEventListener("pointerup", up);
+});
+$("list").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button"); if (!b) return;
+  if (b.dataset.del) { cuts.splice(+b.dataset.del, 1); renderCuts(); }
+  if (b.dataset.edit) editCut(+b.dataset.edit);
+});
+document.querySelector(".frames").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button"); if (!b || !draft) return;
+  if (b.dataset.nudge) { const [w, d] = b.dataset.nudge.split(","); setEdge(w, stepPoint(draft[w], +d)); seek(draft[w], true); }
+  if (b.dataset.go) seek(draft[b.dataset.go], true);
+});
+
+// ------------------------------------------------------------------ playback
+function togglePlay() { video.paused ? video.play() : video.pause(); }
+let selStop = null;          // set while "Play selection" runs: stop at this time
+function playSelection() {
+  if (!draft) return;
+  setPreview(false);
+  video.currentTime = frameTime(draft.s);
+  selStop = draft.e;
+  reveal(draft.s);
+  video.play();
+}
+$("playSel").onclick = playSelection;
+function loop() {
+  if (!info?.loaded) { requestAnimationFrame(loop); return; }
+  if (previewing && !video.paused) {
+    const t = video.currentTime;
+    const hit = allCuts().find((c) => t >= c.s - 0.01 && t < c.e - 0.01);
+    if (hit) {
+      if (hit.e >= info.duration - EPS) { video.pause(); video.currentTime = frameTime(info.duration); }
+      else video.currentTime = hit.e;
+    }
+  }
+  if (selStop !== null && !video.paused && video.currentTime >= selStop - 0.5 / info.fps) {
+    video.pause(); video.currentTime = frameTime(selStop); selStop = null;
+  }
+  if (!video.paused) reveal(video.currentTime);
+  renderClock();
+  requestAnimationFrame(loop);
+}
+function setPreview(on) {
+  previewing = on;
+  $("preview").setAttribute("aria-pressed", String(on));
+  $("badge").classList.toggle("on", on);
+  if (on) {
+    if (video.currentTime >= info.duration - 0.05) video.currentTime = 0;
+    video.play();
+  }
+}
+$("play").onclick = togglePlay;
+$("prev").onclick = () => { video.pause(); seek(video.currentTime - 1 / info.fps); };
+$("next").onclick = () => { video.pause(); seek(video.currentTime + 1 / info.fps); };
+$("preview").onclick = () => setPreview(!previewing);
+video.addEventListener("pause", () => { selStop = null; renderClock(); });
+video.addEventListener("play", renderClock);
+video.addEventListener("click", togglePlay);
+
+// ------------------------------------------------------------------ buttons
+$("newCut").onclick = () => { commit(); newDraft(); };
+$("setStart").onclick = () => setEdge("s", video.currentTime);
+$("setEnd").onclick = () => setEdge("e", video.currentTime);
+$("commit").onclick = commit;
+$("cancel").onclick = cancel;
+$("reset").onclick = () => {
+  if (!allCuts().length || !confirm("Remove every cut and start over?")) return;
+  cuts = []; draft = null; setPreview(false); video.pause(); seek(0); renderDraft(); showMsg("");
+};
+$("mode").onchange = () => {
+  if (!info?.loaded) return;
+  renderMode();
+  const before = allCuts().length;
+  cuts = merge(cuts.map((c) => ({ s: snap(c.s), e: snap(c.e) })));
+  if (draft) { draft.s = snap(draft.s); draft.e = snap(draft.e); if (draft.e - draft.s < EPS) draft.e = stepPoint(draft.s, 1); }
+  renderDraft();
+  if (allCuts().length < before) showMsg("Some cuts were shorter than a keyframe gap and disappeared when snapping.", "err");
+};
+$("save").onclick = async () => {
+  if (draft && !confirm("Include the blue selection as a cut?")) { cancel(); }
+  commit();
+  const list = allCuts();
+  if (!list.length) return;
+  const name = targetName(), renamed = name !== info.output_name;
+  const target = renamed ? `save it as a new file ${name} (${info.name} is kept)`
+    : info.overwrite ? `overwrite ${info.name}` : `write ${info.output}`;
+  if (!confirm(`Remove ${list.length} part(s), ${fmt(list.reduce((a, c) => a + c.e - c.s, 0))} in total, and ${target}?`)) return;
+  saving = true; renderCuts(); $("save").textContent = mode() === "copy" ? "Saving…" : "Re-encoding…";
+  setPreview(false); video.pause();
+  try {
+    const send = (replace) => fetch("/api/save", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: info.version, mode: mode(), cuts: list.map((c) => ({ start: c.s, end: c.e })),
+                             name: renamed ? name : null, replace }) });
+    let r = await send(false);
+    let res = await r.json();
+    if (r.status === 409 && res.exists) {
+      if (!confirm(`${res.error}. Replace it?`)) throw new Error(`${res.error}; nothing was saved. Click the file name to pick another.`);
+      r = await send(true); res = await r.json();
+    }
+    if (!r.ok) throw new Error(res.error || r.statusText);
+    cuts = []; draft = null; outName = null;
+    document.body.classList.add("saved");   // before load(): no new frame previews
+    $("thumbs").innerHTML = "";
+    await load();
+    showMsg(`Saved ${res.output}\nRemoved ${fmt(res.removed_seconds)} in ${res.cuts.length} cut(s) (${res.mode === "copy" ? "lossless stream copy" : "re-encoded"}). ` +
+      `New length ${fmt(res.duration)}.`, "ok");
+  } catch (err) {
+    showMsg(`Save failed: ${err.message}`, "err");
+  } finally {
+    saving = false; $("save").textContent = "Save"; renderCuts();
+  }
+};
+$("editAgain").onclick = () => { document.body.classList.remove("saved"); showMsg(""); renderAll(); loadWave(); };
+async function quit() {
+  if (unsavedCuts() && !confirm("Quit without saving the cuts?")) return;
+  clearInterval(newsTimer);
+  await fetch("/api/quit", { method: "POST" }).catch(() => {});
+  info = null; video.pause(); video.removeAttribute("src"); video.load();
+  document.body.innerHTML = `<main><p class="empty">Stopped. You can close this tab.</p></main>`;
+}
+$("quit").onclick = quit; $("quit2").onclick = quit;
+function showMsg(text, kind) {
+  const m = $("msg"); m.textContent = text; m.className = `msg ${text ? "on" : ""} ${kind || ""}`;
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest?.("select, input, dialog") || picker.open || e.metaKey || e.ctrlKey || !info?.loaded) return;
+  if (document.body.classList.contains("saved") && e.key !== " ") return;
+  const k = e.key;
+  if (k === " ") { e.preventDefault(); togglePlay(); }
+  else if (k === "ArrowLeft" || k === "ArrowRight") {
+    e.preventDefault(); video.pause();
+    const d = (k === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 1 / info.fps);
+    seek(video.currentTime + d, true);
+  }
+  else if (k === "," || k === ".") {
+    video.pause();
+    const ks = [0, ...info.keyframes, info.duration], t = video.currentTime;
+    seek(k === "." ? (ks.find((p) => p > t + 1e-3) ?? info.duration) : ([...ks].reverse().find((p) => p < t - 1e-3) ?? 0), true);
+  }
+  else if (k === "n" || k === "N") { commit(); newDraft(); }
+  else if (k === "i" || k === "I") setEdge("s", video.currentTime);
+  else if (k === "o" || k === "O") setEdge("e", video.currentTime);
+  else if (k === "Enter") { e.preventDefault(); commit(); }
+  else if (k === "Escape") cancel();
+  else if (k === "p" || k === "P") setPreview(!previewing);
+  else if (k === "s" || k === "S") playSelection();
+  else if (k === "=" || k === "+") setZoom(zoom * 2);
+  else if (k === "-" || k === "_") setZoom(zoom / 2);
+  else if (k === "0") setZoom(1);
+  else if ((k === "Delete" || k === "Backspace") && draft) { draft.from = null; cancel(); }
+});
+let resizeTimer = 0;
+addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => info?.loaded && !document.body.classList.contains("saved") && renderAll(), 200); });
+
+// ------------------------------------------------------------------ file picker
+const picker = $("picker");
+let pickDir = null;
+const unsavedCuts = () => info?.loaded && allCuts().length && !document.body.classList.contains("saved");
+function fmtSize(n) {
+  const u = ["B", "KB", "MB", "GB"]; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i ? 1 : 0)} ${u[i]}`;
+}
+const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+async function browseTo(dir) {
+  const r = await fetch(`/api/browse${dir ? `?dir=${encodeURIComponent(dir)}` : ""}`);
+  const res = await r.json();
+  if (!r.ok) { $("pickNote").textContent = res.error; return; }
+  pickDir = res; $("pickPath").value = res.dir; $("pickUp").disabled = !res.parent;
+  $("pickNote").textContent = "The video saves back to the same name in the same folder.";
+  const videos = res.entries.filter((e) => e.type === "video").length;
+  $("pickList").innerHTML = res.entries.length ? res.entries.map((e) =>
+    `<div class="ent ${e.path === res.current ? "cur" : ""}" data-path="${esc(e.path)}" data-type="${e.type}">` +
+    `<span class="ico">${e.type === "dir" ? "📁" : "🎞"}</span><span class="nm">${esc(e.name)}</span>` +
+    (e.type === "video" ? `<span class="meta">${fmtSize(e.size)} · ${new Date(e.mtime * 1000).toLocaleString()}</span>` : "") +
+    `</div>`).join("") : `<div class="empty">No folders or videos here.</div>`;
+  if (!videos) $("pickNote").textContent = "No .mp4, .m4v or .mov files in this folder.";
+}
+async function openPicker() {
+  if (!picker.open) picker.showModal();
+  await browseTo(pickDir?.dir || info?.dir || null);
+}
+async function openVideo(path) {
+  if (unsavedCuts() && !confirm("Drop the unsaved cuts and open another video?")) return;
+  $("pickNote").textContent = "Opening…";
+  const r = await fetch("/api/open", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path, mode: mode(), discard: true }) });
+  const res = await r.json();
+  if (!r.ok) { $("pickNote").textContent = res.error; return; }
+  picker.close();
+  cuts = []; draft = null; outName = null; zoom = 1; thumbBase = 0; setPreview(false); showMsg("");
+  document.body.classList.remove("saved");
+  await load();
+}
+$("pickList").addEventListener("click", (ev) => {
+  const ent = ev.target.closest(".ent"); if (!ent) return;
+  ent.dataset.type === "dir" ? browseTo(ent.dataset.path) : openVideo(ent.dataset.path);
+});
+$("pickUp").onclick = () => pickDir?.parent && browseTo(pickDir.parent);
+const goPath = () => {
+  const v = $("pickPath").value.trim();
+  /\.(mp4|m4v|mov)$/i.test(v) ? openVideo(v) : browseTo(v);
+};
+$("pickGo").onclick = goPath;
+$("pickPath").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); goPath(); } });
+$("pickCancel").onclick = () => picker.close();
+for (const id of ["open", "open2", "open3"]) $(id).onclick = openPicker;
+
+// ------------------------------------------------------------------ output name
+// Click the file name to rename the saved file. A new name saves a new file in
+// the same folder and keeps the original; the same name saves in place.
+let outName = null;          // edited output name, null = the default output
+const VIDEO_RE = /\.(mp4|m4v|mov)$/i;
+function targetName() {
+  if (!outName) return info.output_name;
+  return VIDEO_RE.test(outName) ? outName : outName + (info.output_name.match(/\.[^.]+$/)?.[0] || ".mp4");
+}
+function renderFile() {
+  const name = targetName(), renamed = name !== info.output_name;
+  const btn = `<button class="fname ${renamed ? "renamed" : ""}" id="fname" title="Click to save under another name in ${esc(info.output_dir)}">${esc(name)} ✎</button>`;
+  if (renamed) $("file").innerHTML = `${info.overwrite ? "" : `<b>${esc(info.name)}</b> → `}${btn} · saves a new file, <b>${esc(info.name)}</b> is kept`;
+  else if (info.overwrite) $("file").innerHTML = `${btn} · saves in place`;
+  else $("file").innerHTML = `<b>${esc(info.name)}</b> → ${btn} · in ${esc(info.output_dir)}`;
+}
+function editName() {
+  if (saving || document.body.classList.contains("saved")) return;
+  const el = $("fname");
+  const input = document.createElement("input");
+  input.className = "fname-input"; input.value = targetName(); input.spellcheck = false;
+  el.replaceWith(input);
+  input.focus();
+  const dot = input.value.lastIndexOf(".");
+  input.setSelectionRange(0, dot > 0 ? dot : input.value.length);   // select the name, not the extension
+  let done = false;
+  const finish = (keep) => {
+    if (done) return; done = true;
+    const v = input.value.trim();
+    if (keep) {
+      if (/[\/\\]/.test(v)) showMsg(`A file name cannot contain / or \\. The file saves in ${info.output_dir}.`, "err");
+      else { outName = v && v !== info.output_name ? v : null; if (outName && targetName() === info.output_name) outName = null; }
+    }
+    renderFile();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener("blur", () => finish(true));
+}
+$("file").addEventListener("click", (e) => { if (e.target.closest("#fname")) editName(); });
+
+// ------------------------------------------------------------------ boot
+async function load() {
+  info = await (await fetch(`/api/info?tab=${tab}`)).json();
+  cuts = info.marks?.cuts ?? []; draft = info.marks?.draft ?? null;
+  kept = JSON.stringify(info.marks ?? null);
+  document.body.classList.toggle("noinput", !info.loaded);
+  if (!info.loaded) {
+    $("file").textContent = "No video open";
+    $("mode").value = info.mode;
+    video.removeAttribute("src"); video.load();
+    openPicker();
+    return;
+  }
+  renderFile();
+  $("file").title = `${info.input}\n${info.width}×${info.height} · ${info.fps.toFixed(3)} fps · ${info.video_codec}` +
+    (info.audio_codecs.length ? ` · ${info.audio_codecs.join(", ")}` : " · no audio");
+  $("mode").value = info.mode;
+  video.src = `/video?v=${info.version}`;
+  video.load();
+  if (!document.body.classList.contains("saved")) { renderAll(); loadWave(); } else renderClock();
+}
+// Another command may show a new video here, or open the page in a newer tab.
+let gone = false;
+async function news() {
+  let now;
+  try { now = await (await fetch("/api/news")).json(); }
+  catch { if (!gone) showMsg("This page has stopped. Your marked cuts are still shown, but cannot be saved.", "err"); gone = true; return; }
+  if (gone) { gone = false; showMsg(""); }
+  if (now.tab !== tab) {
+    clearInterval(newsTimer); info = null; video.pause(); video.removeAttribute("src"); video.load();
+    document.body.innerHTML = `<main><p class="empty">This video is open in a newer tab. <button onclick="location.reload()">Use this tab</button></p></main>`;
+  } else if (now.version !== info?.version && !saving) {
+    picker.close(); outName = null; zoom = 1; thumbBase = 0; setPreview(false); showMsg("");
+    document.body.classList.remove("saved");
+    await load();
+  }
+}
+let newsTimer = 0;
+load().then(() => { requestAnimationFrame(loop); newsTimer = setInterval(news, 2000); }).catch((err) => showMsg(`Could not load: ${err.message}`, "err"));
+</script>
+</body>
+</html>

@@ -9,6 +9,7 @@ pub const GUIDES: &[(&str, &str, &str)] = &[
     ("speech", "designing a voice and keeping it for a character", include_str!("../guides/speech.md")),
     ("music", "songs and score", include_str!("../guides/music.md")),
     ("sound", "sound effects and ambience", include_str!("../guides/sound.md")),
+    ("cut", "letting the user delete parts of a video by hand", include_str!("../guides/cut.md")),
 ];
 
 pub fn run(topic: Option<&str>) -> Result<()> {

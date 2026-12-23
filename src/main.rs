@@ -1,10 +1,13 @@
 //! `eon`: tools and guides for making educational films, games and labs with an AI agent.
 mod api;
 mod config;
+mod cut;
+mod ffmpeg;
 mod guide;
 mod job;
 mod media;
 mod skills;
+mod web;
 
 use clap::{Parser, Subcommand};
 use std::process::ExitCode;
@@ -27,6 +30,11 @@ enum Command {
     /// Make video, speech, music and sound effects
     #[command(subcommand)]
     Media(media::Command),
+    /// Delete parts of a video on a page in the browser
+    Cut(cut::Options),
+    /// See or stop the pages that eon has open in the browser
+    #[command(subcommand)]
+    Web(web::Command),
     /// Add the EonMakers skill to Codex, Claude Code or agy
     #[command(subcommand)]
     Skills(skills::Command),
@@ -36,6 +44,8 @@ fn main() -> ExitCode {
     let outcome = match Cli::parse().command {
         Command::Guide { topic } => guide::run(topic.as_deref()),
         Command::Media(command) => media::run(command),
+        Command::Cut(options) => cut::run(options),
+        Command::Web(command) => web::run(command),
         Command::Skills(command) => skills::run(command),
     };
     match outcome {
@@ -45,4 +55,10 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn every_command_is_well_formed() {
+    <Cli as clap::CommandFactory>::command().debug_assert();
 }
