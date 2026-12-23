@@ -1,0 +1,36 @@
+# Tests on every system and leaves the programs as downloads on the run's page. Publishes nothing.
+name: Check
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, on: macos-latest }
+          - { target: x86_64-apple-darwin, on: macos-latest }
+          - { target: x86_64-unknown-linux-musl, on: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, on: ubuntu-24.04-arm }
+          - { target: x86_64-pc-windows-msvc, on: windows-latest }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal --component clippy --target ${{ matrix.target }} && rustup default stable
+      - if: contains(matrix.target, 'linux')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo clippy --locked --all-targets --target ${{ matrix.target }} -- -D warnings
+      - run: cargo test --locked --target ${{ matrix.target }}
+      - run: cargo build --locked --release --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eon-${{ matrix.target }}
+          path: |
+            target/${{ matrix.target }}/release/eon
+            target/${{ matrix.target }}/release/eon.exe

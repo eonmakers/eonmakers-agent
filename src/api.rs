@@ -1,0 +1,191 @@
+//! The media service: named models, files, requests and results.
+use crate::Result;
+use crate::config::Service;
+use serde_json::{Value, json};
+use std::fs::File;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::thread::sleep;
+use std::time::Duration;
+use ureq::http::{Method, Request, Response};
+use ureq::{Agent, Body};
+
+const TRIES: u64 = 3;
+const UPLOAD_LIMIT: u64 = 64 * 1024 * 1024;
+
+pub struct Api {
+    agent: Agent,
+    service: Service,
+}
+
+pub enum Failure {
+    /// Trying again may work. Holds the wait the service asked for.
+    Again(String, Option<u64>),
+    /// The service refused, so nothing was started.
+    Final(String),
+}
+impl From<Failure> for String {
+    fn from(failure: Failure) -> String {
+        match failure {
+            Failure::Again(message, _) | Failure::Final(message) => message,
+        }
+    }
+}
+
+impl Api {
+    pub fn new(service: Service) -> Self {
+        // Redirects are refused: following one could send the key somewhere else.
+        let config = Agent::config_builder()
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .timeout_connect(Some(Duration::from_secs(30)))
+            .timeout_recv_response(Some(Duration::from_secs(120)))
+            .timeout_recv_body(Some(Duration::from_secs(900)))
+            .user_agent(concat!("eon/", env!("CARGO_PKG_VERSION")))
+            .build();
+        Api { agent: config.into(), service }
+    }
+
+    /// An address from the service, moved onto the configured one. The key is only ever sent there.
+    fn address(&self, route: &str) -> String {
+        let route = route.split_once("/v1/").map_or(route, |(_, rest)| rest);
+        format!("{}/{route}", self.service.base)
+    }
+
+    pub fn get(&self, route: &str) -> Result<Value> {
+        Ok(self.json(Method::GET, route, None, None)?)
+    }
+    pub fn put(&self, route: &str, body: &Value) -> Result<Value> {
+        Ok(self.json(Method::PUT, route, Some(body), None)?)
+    }
+    /// Safe to repeat with the same `key`: the service returns the first request again.
+    pub fn submit(&self, model: &str, input: &Value, key: &str) -> std::result::Result<Value, Failure> {
+        self.json(Method::POST, &format!("queue/{model}"), Some(input), Some(key))
+    }
+
+    fn json(&self, method: Method, route: &str, body: Option<&Value>, key: Option<&str>) -> std::result::Result<Value, Failure> {
+        let bytes = body.map(|b| b.to_string().into_bytes()).unwrap_or_default();
+        let mut headers = vec![];
+        if body.is_some() {
+            headers.push(("content-type", "application/json"));
+        }
+        if let Some(key) = key {
+            headers.push(("idempotency-key", key));
+        }
+        retry(|| read_json(self.send(&method, route, &headers, &bytes)?))
+    }
+
+    fn send(&self, method: &Method, route: &str, headers: &[(&str, &str)], body: &[u8]) -> std::result::Result<Response<Body>, Failure> {
+        let mut request = Request::builder().method(method).uri(self.address(route)).header("authorization", format!("Bearer {}", self.service.key));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let sent = if *method == Method::GET {
+            self.agent.run(request.body(()).map_err(|e| Failure::Final(e.to_string()))?)
+        } else {
+            self.agent.run(request.body(body).map_err(|e| Failure::Final(e.to_string()))?)
+        };
+        let mut response = sent.map_err(|e| Failure::Again(format!("could not reach the media service: {e}"), None))?;
+        let status = response.status().as_u16();
+        if (200..300).contains(&status) {
+            return Ok(response);
+        }
+        let wait = response.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse().ok());
+        let answer: Value = response.body_mut().with_config().limit(64 * 1024).read_to_vec().ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
+        let kind = answer["type"].as_str().unwrap_or("");
+        let detail = answer["detail"].as_str().unwrap_or("the media service gave no reason");
+        let message = format!("{detail} [{status}{}{kind}]", if kind.is_empty() { "" } else { " " });
+        Err(match status {
+            408 | 425 | 429 | 500 | 502 | 503 | 504 => Failure::Again(message, wait),
+            409 if kind == "conflict" => Failure::Again(message, wait),
+            _ => Failure::Final(message),
+        })
+    }
+
+    /// Send a file to use as an input. Returns its address.
+    pub fn upload(&self, path: &Path, bytes: &[u8]) -> Result<String> {
+        if bytes.len() as u64 > UPLOAD_LIMIT {
+            return Err(format!("{} is over 64 MB", path.display()));
+        }
+        let name: String = path.file_name().unwrap_or_default().to_string_lossy().chars()
+            .map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
+        let mark = format!("eon-{}", random_hex(16)?);
+        let mut body = format!("--{mark}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").into_bytes();
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(format!("\r\n--{mark}--\r\n").as_bytes());
+        let kind = format!("multipart/form-data; boundary={mark}");
+        let answer = retry(|| read_json(self.send(&Method::POST, "files", &[("content-type", &kind)], &body)?))
+            .map_err(|e| format!("{}: {}", path.display(), String::from(e)))?;
+        text(&answer, "url")
+    }
+
+    /// Save a result at `to`. A partial file never appears under that name.
+    pub fn download(&self, url: &str, size: u64, to: &Path) -> Result<()> {
+        let part = to.with_file_name(format!("{}.part", to.file_name().unwrap_or_default().to_string_lossy()));
+        let saved = retry(|| {
+            let mut response = self.send(&Method::GET, url, &[], &[])?;
+            let local = |e: std::io::Error| Failure::Final(format!("{}: {e}", part.display()));
+            let mut file = File::create(&part).map_err(local)?;
+            let mut reader = response.body_mut().as_reader();
+            let (mut buffer, mut got) = (vec![0; 256 * 1024], 0u64);
+            loop {
+                let n = reader.read(&mut buffer).map_err(|e| Failure::Again(format!("the download stopped: {e}"), None))?;
+                if n == 0 {
+                    break;
+                }
+                file.write_all(&buffer[..n]).map_err(local)?;
+                got += n as u64;
+            }
+            if got != size {
+                return Err(Failure::Again(format!("the download is incomplete: {got} of {size} bytes"), None));
+            }
+            file.sync_all().map_err(local)
+        });
+        let saved = saved.map_err(String::from).and_then(|()| std::fs::rename(&part, to).map_err(|e| format!("{}: {e}", to.display())));
+        if saved.is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        saved
+    }
+
+    /// Tell the service the file is saved, so that it can delete its copy.
+    pub fn received(&self, request: &str, url: &str, size: u64) -> Result<()> {
+        self.put(&format!("{request}/received"), &json!({ "files": [{ "url": url, "file_size": size }] })).map(|_| ())
+    }
+}
+
+pub fn text(value: &Value, field: &str) -> Result<String> {
+    value[field].as_str().map(str::to_string).ok_or_else(|| format!("the media service's answer has no {field}"))
+}
+
+pub fn random_hex(bytes: usize) -> Result<String> {
+    let mut raw = vec![0; bytes];
+    getrandom::fill(&mut raw).map_err(|e| e.to_string())?;
+    Ok(raw.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn read_json(mut response: Response<Body>) -> std::result::Result<Value, Failure> {
+    let raw = response.body_mut().with_config().limit(10 * 1024 * 1024).read_to_vec().map_err(|e| Failure::Again(format!("the media service's answer stopped: {e}"), None))?;
+    serde_json::from_slice(&raw).map_err(|_| Failure::Again("the media service's answer is not valid".into(), None))
+}
+
+fn retry<T>(mut call: impl FnMut() -> std::result::Result<T, Failure>) -> std::result::Result<T, Failure> {
+    let mut attempt = 1;
+    loop {
+        let (message, wait) = match call() {
+            Ok(value) => return Ok(value),
+            Err(refused @ Failure::Final(_)) => return Err(refused),
+            Err(Failure::Again(message, wait)) => (message, wait),
+        };
+        // A long wait, such as a daily limit, is the caller's decision.
+        if let Some(wait) = wait.filter(|w| *w > 900) {
+            return Err(Failure::Again(format!("{message}. Try again in {} minutes", wait.div_ceil(60)), None));
+        }
+        if attempt == TRIES {
+            return Err(Failure::Again(format!("{message} (tried {TRIES} times)"), None));
+        }
+        sleep(Duration::from_secs(wait.unwrap_or(0).max(2 * attempt)));
+        attempt += 1;
+    }
+}

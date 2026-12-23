@@ -1,0 +1,21 @@
+[package]
+name = "eon"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+description = "EonMakers AI Agent: tools and guides for making educational films, games and labs"
+license-file = "LICENSE"
+publish = false
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+ureq = "3.3"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
