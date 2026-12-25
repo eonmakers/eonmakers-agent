@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Film mockup</title>
+<style>
+:root {
+  --bg: #0f1115; --panel: #171a21; --panel-2: #1e222b; --line: #2a2f3a;
+  --text: #e7e9ee; --muted: #9aa3b2; --faint: #6b7383;
+  --accent: #6aa7ff; --ok: #4cc38a; --warn: #f2b84b; --bad: #ef6b6b;
+  --clip-a: #2b3a55; --clip-b: #31435f; --shot: #46536b;
+  --radius: 8px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-size: 13px; }
+button { font: inherit; color: inherit; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.on { background: var(--accent); color: #0b1220; border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+textarea { width: 100%; min-height: 70px; resize: vertical; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+.meta { color: var(--muted); }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.tabs button { display: flex; flex-direction: column; align-items: flex-start; padding: 5px 12px; }
+.tabs button small { color: inherit; opacity: .75; font-size: 11px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 6px var(--aside, 380px); height: calc(100% - 53px); }
+.col-resize { cursor: col-resize; background: var(--line); opacity: .5; }
+.row-resize { flex: 0 0 auto; height: 6px; margin: -4px 0; border-radius: 3px; cursor: row-resize; background: var(--line); opacity: .5; }
+.col-resize:hover, .row-resize:hover, .col-resize.dragging, .row-resize.dragging { background: var(--accent); opacity: 1; }
+body.resizing { user-select: none; }
+body.resizing canvas { pointer-events: none; }
+body.expanded main { grid-template-columns: minmax(0, 1fr); }
+body.expanded aside, body.expanded .col-resize { display: none; }
+body.expanded .stage-wrap { flex: 1 1 0; height: auto !important; min-height: calc(100vh - 260px); }
+.left { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 14px 16px; gap: 10px; overflow: auto; }
+.stage-wrap { flex: 1 1 0; min-height: 160px; display: flex; align-items: center; justify-content: center; background: #050608; border-radius: var(--radius); border: 1px solid var(--line); padding: 10px; overflow: hidden; }
+.stage-wrap.sized { flex: 0 0 auto; }
+canvas#stage { display: block; max-width: 100%; max-height: 100%; background: #000; box-shadow: 0 0 0 1px #000, 0 10px 30px rgba(0,0,0,.5); }
+.transport { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tc { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; min-width: 190px; }
+.badge { display: inline-block; padding: 2px 7px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.badge.bad { color: var(--bad); border-color: rgba(239,107,107,.5); }
+.badge.ok { color: var(--ok); border-color: rgba(76,195,138,.5); }
+.badge.warn { color: var(--warn); border-color: rgba(242,184,75,.5); }
+.spacer { flex: 1; }
+.timeline { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px 10px; user-select: none; }
+.lane { position: relative; height: 26px; margin-top: 4px; }
+.lane.clips { height: 30px; }
+.lane .seg { position: absolute; top: 0; bottom: 0; border-radius: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 6px; font-size: 11px; line-height: 26px; cursor: pointer; }
+.lane.clips .seg { line-height: 30px; font-weight: 600; }
+.lane .seg.current { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lane .seg.line.over { background: rgba(239,107,107,.55) !important; }
+.lane .seg.line.flawed { outline: 2px solid var(--bad); outline-offset: -2px; }
+.lane .seg.music { background: var(--shot); cursor: default; }
+.lane .seg.cue { line-height: normal; display: flex; align-items: center; padding: 0 4px; font-size: 10px; border: 1px solid rgba(0,0,0,.35); }
+.lane .seg.cue.music { background: #3f6f8f; }
+.lane .seg.cue.ambience { background: #3f7a5f; }
+.lane .seg.cue.effect { background: #8a5a2e; }
+.lane .seg.post, .lane .seg.post.current { border: 2px dashed rgba(255,255,255,.9); }
+.lane.sound { margin-top: 6px; }
+.lane.sound .label-col { top: 50%; transform: translateY(-50%); }
+.cueitem { display: grid; grid-template-columns: 26px 1fr; gap: 8px; padding: 7px; border-radius: 6px; background: var(--bg); border: 1px dashed var(--line); }
+.cueitem.live { border-color: var(--accent); border-style: solid; }
+.cueitem button { padding: 0; width: 26px; height: 26px; border-radius: 50%; }
+.kind { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #fff; }
+.kind.music { background: #3f6f8f; } .kind.ambience { background: #3f7a5f; } .kind.effect { background: #8a5a2e; }
+.lane .seg.gap { background: rgba(239,107,107,.3); color: var(--bad); cursor: default; }
+.lane-label { position: absolute; left: -2px; top: -2px; font-size: 10px; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+.track { position: relative; margin-left: 52px; }
+.label-col { position: absolute; left: -52px; width: 48px; font-size: 10px; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+.playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none; box-shadow: 0 0 6px rgba(255,255,255,.6); }
+.ruler { position: relative; height: 16px; color: var(--faint); font-size: 10px; font-family: ui-monospace, Menlo, monospace; }
+.ruler span { position: absolute; transform: translateX(-50%); }
+aside { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+section h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.cliplist { display: flex; flex-direction: column; gap: 3px; max-height: 210px; overflow: auto; }
+.cliprow { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+.cliprow:hover { background: var(--panel-2); }
+.cliprow.current { background: var(--panel-2); border-color: var(--accent); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.dot.approved { background: var(--ok); } .dot.changes { background: var(--bad); }
+.dot.stale { box-shadow: 0 0 0 2px var(--warn); }
+.cliprow .t { color: var(--faint); font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
+.card { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
+.card p { margin: 4px 0; line-height: 1.45; }
+.k { color: var(--faint); }
+.refs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ref { position: relative; border-radius: 6px; overflow: hidden; background: #000; aspect-ratio: 1; border: 2px solid transparent; }
+.ref.live { border-color: var(--accent); }
+.ref img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ref .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 5px; font-size: 10px; background: linear-gradient(transparent, rgba(0,0,0,.85)); }
+.ref .missing { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--warn); font-size: 10px; text-align: center; padding: 6px; background: repeating-linear-gradient(45deg, #1a1d24, #1a1d24 6px, #20242d 6px, #20242d 12px); }
+.lines { display: flex; flex-direction: column; gap: 6px; }
+.layers { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; border: 1px solid rgba(255,255,255,.12); }
+.layers.dim button.on { opacity: .55; }
+.lineitem { display: grid; grid-template-columns: 26px 1fr; gap: 8px; padding: 7px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
+.lineitem.live { border-color: var(--accent); }
+.lineitem button { padding: 0; width: 26px; height: 26px; border-radius: 50%; }
+.lineitem .who { font-weight: 600; }
+.lineitem .sub { color: var(--faint); font-size: 11px; margin-top: 3px; }
+.voices { display: flex; flex-direction: column; gap: 6px; }
+.voice { display: flex; align-items: center; gap: 8px; }
+.review { display: flex; gap: 6px; margin-bottom: 8px; }
+.review button.on.approved { background: var(--ok); border-color: var(--ok); }
+.review button.on.changes { background: var(--bad); border-color: var(--bad); color: #fff; }
+.status { color: var(--muted); font-size: 11px; margin-top: 6px; min-height: 14px; }
+.notes li { color: var(--warn); margin: 3px 0; line-height: 1.4; }
+.kbd { font-family: ui-monospace, Menlo, monospace; font-size: 10px; color: var(--faint); }
+.empty { color: var(--muted); padding: 40px; text-align: center; }
+#zoom { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; pointer-events: none; background: rgba(5,6,8,.6); }
+#zoom[hidden] { display: none; }
+#zoom figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+#zoom img { display: block; max-width: 94vw; max-height: calc(94vh - 32px); object-fit: contain; background: #000; border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 20px 60px rgba(0,0,0,.7); }
+#zoom figcaption { font-size: 12px; color: var(--text); background: rgba(0,0,0,.7); padding: 4px 10px; border-radius: 999px; }
+@media (max-width: 980px) {
+  main { grid-template-columns: 1fr; height: auto; }
+  aside { border-left: 0; border-top: 1px solid var(--line); }
+  .col-resize { display: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Film mockup</h1>
+  <span class="meta" id="series-meta"></span>
+  <span class="badge bad" id="gone" hidden></span>
+  <nav class="tabs" id="tabs" aria-label="Chapters"></nav>
+</header>
+<main>
+  <div class="left">
+    <div class="stage-wrap" id="stage-wrap"><canvas id="stage" width="608" height="352" aria-label="Mockup frame"></canvas></div>
+    <div class="row-resize" id="row-resize" title="Drag to make the preview taller or shorter; double-click to fit the window again"></div>
+    <div class="transport">
+      <button id="prev" title="Previous clip ([)">⏮</button>
+      <button id="play" title="Play or pause (space)">▶ Play</button>
+      <button id="next" title="Next clip (])">⏭</button>
+      <span class="tc" id="tc">00:00.000 / 00:00.000</span>
+      <span class="badge" id="res"></span>
+      <span class="spacer"></span>
+      <button id="loop" title="Play only the current clip (L)">Clip only</button>
+      <button id="mix" title="Switch between the full mix, the layers (each on or off), what each clip follows, and dialogue only (M)">Full mix</button>
+      <span class="layers" id="layers" title="Layers mode: hear each layer alone or together (1, 2, 3)">
+        <button id="lay-voice" class="on" title="Voice: dialogue and captioned voice cues (1)">Voice</button>
+        <button id="lay-music" class="on" title="Music: the score and music cues (2)">Music</button>
+        <button id="lay-sound" class="on" title="Sound: effects and ambiences (3)">Sound</button>
+      </span>
+      <button id="captions" title="Show the captions: spoken lines and captioned cues (4)">Captions</button>
+      <button id="overlay" class="on" title="Show shot labels, subtitles and sound events (O)">Overlays</button>
+      <button id="text" class="on" title="Show the exact text that will be written in the picture, as TXT labels (T)">Text</button>
+      <button id="safe" title="Show the title-safe area">Safe area</button>
+      <button id="expand" title="Hide the side panel for the largest preview (F)">⤢ Expand</button>
+    </div>
+    <div class="timeline" id="timeline">
+      <div class="track" id="track">
+        <div class="ruler" id="ruler"></div>
+        <div class="label-col" style="top:20px">Clips</div>
+        <div class="lane clips" id="lane-clips"></div>
+        <div class="label-col" style="top:56px">Shots</div>
+        <div class="lane" id="lane-shots"></div>
+        <div class="label-col" style="top:86px">Lines</div>
+        <div class="lane" id="lane-lines"></div>
+        <div id="sound-lanes"></div>
+        <div class="playhead" id="playhead"></div>
+      </div>
+    </div>
+    <div class="kbd">Space play · ←/→ 1 s · Shift+←/→ 1 frame · [ ] clip · L clip only · M mix · O overlays · T text · F expand · A approve · C needs changes · drag the bar under the preview or the side panel's edge to resize</div>
+  </div>
+  <div class="col-resize" id="col-resize" title="Drag to resize the side panel; double-click to reset"></div>
+  <aside>
+    <section>
+      <h2>Clips <span class="badge" id="review-count"></span></h2>
+      <div class="cliplist" id="cliplist"></div>
+    </section>
+    <section>
+      <h2 id="clip-head">Clip</h2>
+      <div class="card" id="clip-card"></div>
+    </section>
+    <section>
+      <h2>Reference images <span class="badge">blue = in this shot</span></h2>
+      <div class="refs" id="refs"></div>
+    </section>
+    <section>
+      <h2>Audio in this clip <span class="badge">lines, then sound cues</span></h2>
+      <div class="lines" id="lines"></div>
+    </section>
+    <section>
+      <h2>Review</h2>
+      <div class="review">
+        <button id="r-approved" data-status="approved">Approve</button>
+        <button id="r-changes" data-status="changes">Needs changes</button>
+        <button id="r-pending" data-status="pending">Clear</button>
+      </div>
+      <textarea id="note" placeholder="What should change in this clip? The planner revises from these notes."></textarea>
+      <div style="display:flex;gap:6px;margin-top:6px"><button id="save">Save note</button></div>
+      <div class="status" id="save-status"></div>
+    </section>
+    <section>
+      <h2>Voices</h2>
+      <div class="voices" id="voices"></div>
+    </section>
+    <section id="notes-section" hidden>
+      <h2>Storyboard notes</h2>
+      <ul class="notes" id="notes"></ul>
+    </section>
+  </aside>
+</main>
+<div id="zoom" hidden aria-hidden="true"><figure><img id="zoom-img" alt=""><figcaption id="zoom-cap"></figcaption></figure></div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const S = { m: null, ch: 0, t: 0, playing: false, loop: false, mix: "full", overlay: true, text: true, safe: false, review: {}, drafts: {}, version: "", images: new Map(),
+  layers: { voice: true, music: true, sound: true }, captions: false };
+const LAYER_NAMES = { voice: "Voice", music: "Music", sound: "Sound" };
+let ctx = null, source = null, startedAt = 0, buffers = new Map(), playToken = 0, layerSources = [], layerGains = {};
+
+const fmt = (s) => {
+  s = Math.max(0, s);
+  const m = Math.floor(s / 60), r = s - m * 60;
+  return String(m).padStart(2, "0") + ":" + r.toFixed(3).padStart(6, "0");
+};
+const chapter = () => S.m.chapters[S.ch];
+const clipAt = (t) => { const c = chapter().clips; return c.find((x) => t >= x.start && t < x.end) || c[c.length - 1]; };
+const shotAt = (clip, t) => clip.shots.find((x) => t >= x.start && t < x.end) || clip.shots[clip.shots.length - 1];
+const linesAt = (clip, t) => clip.lines.filter((l) => t >= l.start && t < l.end);
+const cuesOf = (ch) => ch.sound_cues || [];
+const cuesAt = (t) => cuesOf(chapter()).filter((c) => t >= c.start && t < c.end);
+const cueKindName = { music: "Music", ambience: "Ambience", effect: "Effect" };
+const MADE_BY = { video_code: ["Video and graphics", "rgba(20,150,140,.55)"], code: ["Graphics", "rgba(200,70,150,.55)"] };
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const refById = (clip, id) => clip.references.find((r) => r.id === id);
+const palette = ["#6aa7ff", "#f29e6a", "#7bd88f", "#d58cf0", "#f2d36a", "#6ad7e5"];
+const speakerColor = (ch, id) => palette[Math.max(0, ch.characters.findIndex((c) => c.id === id)) % palette.length];
+
+function image(url) {
+  if (!url) return null;
+  if (!S.images.has(url)) {
+    const img = new Image();
+    img.onload = () => draw();
+    img.src = url;
+    S.images.set(url, img);
+  }
+  const img = S.images.get(url);
+  return img.complete && img.naturalWidth ? img : null;
+}
+
+/* ---------- audio: the chapter's real mix through Web Audio ---------- */
+async function buffer(url) {
+  if (buffers.has(url)) return buffers.get(url);
+  ctx = ctx || new AudioContext();
+  const data = await (await fetch(url)).arrayBuffer();
+  const decoded = await ctx.decodeAudioData(data);
+  buffers.set(url, decoded);
+  return decoded;
+}
+// Full mix: what the audience hears. Followed: what each clip is given to follow, when the score or
+// some cues are laid over its own sound afterwards. Dialogue only.
+const hasLayers = (ch) => Object.values((ch.audio.layers || {})).some(Boolean);
+const mixes = (ch) => ["full", ...(hasLayers(ch) ? ["layers"] : []), ...(ch.audio.followed ? ["followed"] : []), "dialogue"];
+const mixUrl = () => (S.mix === "full" ? chapter().audio.full : S.mix === "followed" && chapter().audio.followed ? chapter().audio.followed : chapter().audio.dialogue);
+const layerLabel = () => Object.keys(LAYER_NAMES).filter((k) => S.layers[k] && (chapter().audio.layers || {})[k]).map((k) => LAYER_NAMES[k]).join(" + ") || (S.captions ? "Captions only" : "Silent");
+const mixName = (ch) => (S.mix === "full" ? "Full mix" : S.mix === "layers" ? "Layers: " + layerLabel() : S.mix === "followed" ? "What clips follow" : ch.audio.supplied ? "Source recording" : "Dialogue only");
+const layerGain = (k) => (S.layers[k] ? Math.pow(10, (chapter().audio.layers_gain_db || 0) / 20) : 0);
+function syncLayers() {
+  const ch = chapter(), have = ch.audio.layers || {};
+  Object.keys(LAYER_NAMES).forEach((k) => {
+    const b = $("lay-" + k);
+    b.disabled = !have[k];
+    b.classList.toggle("on", !!(S.layers[k] && have[k]));
+    b.title = have[k] ? b.title.replace(/ \(not in this plan\)$/, "") : b.title.replace(/( \(not in this plan\))?$/, " (not in this plan)");
+    if (layerGains[k]) layerGains[k].gain.value = layerGain(k);
+  });
+  $("layers").classList.toggle("dim", S.mix !== "layers");
+  $("captions").classList.toggle("on", S.captions);
+  $("mix").textContent = mixName(ch);
+}
+const PLACED = (x) => chapter().sync ? "in the soundtrack" : x.laid ? "laid over the clips" : "followed by the clips";
+function stopSource() {
+  if (source) { source.onended = null; try { source.stop(); } catch (e) {} source.disconnect(); source = null; }
+  layerSources.forEach((s) => { try { s.stop(); } catch (e) {} s.disconnect(); });
+  layerSources = []; layerGains = {};
+}
+async function play() {
+  const token = ++playToken;
+  stopSolo();
+  S.playing = true;
+  updateZoom();
+  $("play").textContent = "❚❚ Pause";
+  ctx = ctx || new AudioContext();
+  if (ctx.state === "suspended") await ctx.resume();
+  if (S.mix === "layers") {
+    // Every stem starts at the same instant; a layer switched off is silenced, not stopped.
+    const have = Object.entries(chapter().audio.layers || {}).filter(([, url]) => url);
+    const bufs = await Promise.all(have.map(([, url]) => buffer(url)));
+    if (token !== playToken) return;
+    if (S.t >= chapter().duration - 0.01) S.t = 0;
+    stopSource();
+    const at = ctx.currentTime + 0.05;
+    have.forEach(([k], i) => {
+      const src = ctx.createBufferSource(), gain = ctx.createGain();
+      src.buffer = bufs[i]; gain.gain.value = layerGain(k);
+      src.connect(gain).connect(ctx.destination);
+      src.start(at, Math.min(S.t, bufs[i].duration));
+      layerSources.push(src); layerGains[k] = gain;
+    });
+    source = layerSources[0] || null;
+    startedAt = at - S.t;
+    requestAnimationFrame(tick);
+    return;
+  }
+  const buf = await buffer(mixUrl());
+  if (token !== playToken) return; // Paused, seeked or switched while loading.
+  if (S.t >= chapter().duration - 0.01) S.t = 0;
+  stopSource();
+  source = ctx.createBufferSource();
+  source.buffer = buf;
+  source.connect(ctx.destination);
+  source.start(0, Math.min(S.t, buf.duration));
+  startedAt = ctx.currentTime - S.t;
+  requestAnimationFrame(tick);
+}
+function pause() {
+  playToken++;
+  if (!S.m) return;
+  if (S.playing && ctx && (source || S.mix === "layers")) S.t = Math.max(0, ctx.currentTime - startedAt);
+  stopSource();
+  S.playing = false;
+  $("play").textContent = "▶ Play";
+  draw();
+}
+function seek(t, keepPlaying = S.playing) {
+  S.t = Math.max(0, Math.min(t, chapter().duration - 1 / 48));
+  if (keepPlaying) play(); else draw();
+}
+/* One recording (a line or a voice), through the same decoder as the mix. */
+let solo = null, soloToken = 0;
+function stopSolo() { soloToken++; if (solo) { try { solo.stop(); } catch (e) {} solo.disconnect(); solo = null; } }
+async function playSolo(url) {
+  if (S.playing) pause();
+  stopSolo();
+  const token = soloToken;
+  ctx = ctx || new AudioContext();
+  if (ctx.state === "suspended") await ctx.resume();
+  const buf = await buffer(url);
+  if (token !== soloToken) return; // Another recording or the film started while loading.
+  solo = ctx.createBufferSource();
+  solo.buffer = buf;
+  solo.connect(ctx.destination);
+  solo.start();
+}
+function tick() {
+  if (!S.playing || (!source && S.mix !== "layers")) return;
+  S.t = ctx.currentTime - startedAt;
+  const clip = clipAt(S.t);
+  if (S.loop && S.t >= S.focus.end - 0.001) { seek(S.focus.start, true); return; }
+  if (S.t >= chapter().duration) { S.t = chapter().duration; pause(); return; }
+  if (clip !== S.focus && !S.loop) { S.focus = clip; renderSide(); }
+  draw();
+  requestAnimationFrame(tick);
+}
+
+/* ---------- the frame: static reference panels at the delivery size ---------- */
+function grid(n, portrait) {
+  if (n <= 1) return [1, 1];
+  if (n === 2) return portrait ? [1, 2] : [2, 1];
+  if (n === 3) return portrait ? [1, 3] : [3, 1];
+  if (n === 4) return [2, 2];
+  if (n <= 6) return portrait ? [2, 3] : [3, 2];
+  return [3, 3];
+}
+function drawImage(g, img, x, y, w, h, mode) {
+  const r = img.naturalWidth / img.naturalHeight, cr = w / h;
+  let dw, dh;
+  if ((mode === "cover") === (r > cr)) { dh = h; dw = h * r; } else { dw = w; dh = w / r; }
+  g.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+function draw() {
+  if (!S.m) return;
+  const ch = chapter(), cv = $("stage"), g = cv.getContext("2d");
+  const W = cv.width, H = cv.height, u = H / 352;
+  const frame = Math.floor(S.t * 24 + 1e-6), t = frame / 24;
+  const clip = clipAt(t), shot = shotAt(clip, t);
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  const panel = shot.pictures.length ? shot.pictures : clip.references.map((r) => r.id);
+  const [cols, rows] = grid(panel.length, H > W);
+  const gap = panel.length > 1 ? Math.max(2, Math.round(3 * u)) : 0;
+  S.cells = [];
+  const cw = (W - gap * (cols - 1)) / cols, chh = (H - gap * (rows - 1)) / rows;
+  panel.slice(0, cols * rows).forEach((id, i) => {
+    const ref = refById(clip, id) || { id, label: id, kind: "reference" };
+    const x = (i % cols) * (cw + gap), y = Math.floor(i / cols) * (chh + gap);
+    S.cells.push({ x, y, w: cw, h: chh, ref });
+    g.save(); g.beginPath(); g.rect(x, y, cw, chh); g.clip();
+    const img = image(ref.url);
+    if (img) {
+      g.filter = "blur(" + Math.round(14 * u) + "px) brightness(0.45)";
+      drawImage(g, img, x, y, cw, chh, "cover");
+      g.filter = "none";
+      drawImage(g, img, x, y, cw, chh, "contain");
+    } else {
+      g.fillStyle = "#1a1d24"; g.fillRect(x, y, cw, chh);
+      g.strokeStyle = "#2c313c"; g.lineWidth = 6 * u;
+      for (let k = -chh; k < cw; k += 22 * u) { g.beginPath(); g.moveTo(x + k, y + chh); g.lineTo(x + k + chh, y); g.stroke(); }
+      g.fillStyle = "#f2b84b"; g.font = `600 ${Math.round(13 * u)}px -apple-system, sans-serif`; g.textAlign = "center";
+      g.fillText(ref.url === undefined ? id : "Planned: " + id, x + cw / 2, y + chh / 2);
+    }
+    if (S.overlay && panel.length > 1) {
+      g.font = `600 ${Math.round(10 * u)}px -apple-system, sans-serif`; g.textAlign = "left";
+      const label = ref.label + (ref.kind === "place" ? " · set" : ref.kind === "prop" ? " · prop" : "");
+      const tw = g.measureText(label).width + 10 * u;
+      g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(x + 4 * u, y + chh - 18 * u, tw, 14 * u);
+      g.fillStyle = "#e7e9ee"; g.fillText(label, x + 9 * u, y + chh - 7.5 * u);
+    }
+    g.restore();
+  });
+  if (S.safe) {
+    g.strokeStyle = "rgba(255,255,255,.35)"; g.setLineDash([6 * u, 6 * u]); g.lineWidth = 1;
+    g.strokeRect(W * 0.05, H * 0.05, W * 0.9, H * 0.9); g.strokeRect(W * 0.1, H * 0.1, W * 0.8, H * 0.8); g.setLineDash([]);
+  }
+  if (S.overlay) {
+    const pad = 8 * u;
+    g.font = `${Math.round(11 * u)}px ui-monospace, Menlo, monospace`;
+    const tc = fmt(t) + "  f" + frame, tcw = g.measureText(tc).width + 12 * u;
+    g.textAlign = "right";
+    g.fillStyle = "rgba(0,0,0,.45)"; g.fillRect(W - pad - tcw, pad, tcw, 18 * u);
+    g.fillStyle = "#fff"; g.fillText(tc, W - pad - 6 * u, pad + 12.5 * u);
+    // One column of labels under the timecode. When clips make their own sound, it names what the prompt
+    // asks for (red when nothing is). Otherwise it names the cues. TXT is text written in the picture.
+    const tags = [];
+    if (!ch.sync) {
+      // Violet: made with the clip. Teal: a recording laid over it. Grey: quiet on purpose. Red: nothing.
+      const sounds = shot.sounds, tunes = clip.tunes;
+      const laidMusic = clip.laid_tunes, laidSounds = shot.laid_sounds;
+      if (tunes.length) tags.push(["♪ Clip music · " + tunes.join(" · "), "rgba(124,77,214,.5)"]);
+      if (laidMusic.length) tags.push(["♪ Laid music · " + laidMusic.join(" · "), "rgba(20,130,150,.55)"]);
+      if (!tunes.length && !laidMusic.length)
+        tags.push(clip.quiet ? ["♪ Quiet on purpose · " + clip.quiet, "rgba(110,110,120,.55)"] : ["♪ No music · none asked for or laid over", "rgba(210,50,50,.6)"]);
+      if (sounds.length) tags.push(["◉ Clip sound · " + sounds.join(" · "), "rgba(124,77,214,.5)"]);
+      if (laidSounds.length) tags.push(["◉ Laid sound · " + laidSounds.join(" · "), "rgba(20,130,150,.55)"]);
+      if (!sounds.length && !laidSounds.length)
+        tags.push(clip.quiet ? ["◉ Quiet on purpose", "rgba(110,110,120,.55)"] : ["◉ No sound named in this shot", "rgba(210,50,50,.6)"]);
+    } else {
+      cuesAt(t).filter((c) => c.kind !== "music").slice(0, 3).forEach((c) =>
+        tags.push([(c.kind === "effect" ? "SFX · " : "AMB · ") + c.description, c.kind === "effect" ? "rgba(150,95,40,.5)" : "rgba(55,130,95,.5)"]));
+    }
+    if (S.text) (shot.text || []).forEach((words) => tags.push(["TXT · “" + words + "”", "rgba(230,170,40,.5)"]));
+    g.textAlign = "left"; g.font = `600 ${Math.round(10 * u)}px -apple-system, sans-serif`;
+    tags.forEach(([label, color], i) => {
+      const y = pad + 22 * u + i * 16 * u, max = W - 2 * pad - 10 * u;  // below the timecode, full width
+      let text = label;
+      // Cut a long label with an ellipsis; never squeeze the letters.
+      while (text.length > 4 && g.measureText(text).width > max) text = text.slice(0, -2) + "…";
+      if (text !== label) text = text.replace(/……$/, "…");
+      const w = g.measureText(text).width + 10 * u;
+      g.fillStyle = color; g.fillRect(pad, y, w, 14 * u);
+      g.save(); g.shadowColor = "rgba(0,0,0,.9)"; g.shadowBlur = 3 * u;
+      g.fillStyle = "#fff"; g.fillText(text, pad + 5 * u, y + 10 * u);
+      g.restore();
+    });
+    // A shot with graphics added, or made of graphics only, says so.
+    const made = MADE_BY[shot.made_by];
+    if (made) {
+      g.textAlign = "right"; g.font = `700 ${Math.round(10 * u)}px -apple-system, sans-serif`;
+      const mw = g.measureText(made[0]).width + 12 * u;
+      g.fillStyle = made[1]; g.fillRect(W - pad - mw, H - pad - 16 * u, mw, 16 * u);
+      g.save(); g.shadowColor = "rgba(0,0,0,.9)"; g.shadowBlur = 3 * u;
+      g.fillStyle = "#fff"; g.fillText(made[0], W - pad - 6 * u, H - pad - 4.5 * u);
+      g.restore();
+    }
+    const spoken = S.captions ? [] : linesAt(clip, t);
+    if (spoken.length) {
+      g.textAlign = "center"; g.font = `600 ${Math.round(15 * u)}px -apple-system, sans-serif`;
+      const rows = spoken.flatMap((l) => wrap(g, (l.sung ? "♪ " : "") + l.speaker + ": " + l.text, W * 0.86).map((words) => [words, l.fits]));
+      rows.forEach(([words, fits], j) => {
+        const y = H - pad - 10 * u - (rows.length - 1 - j) * 19 * u;
+        g.lineWidth = 4 * u; g.strokeStyle = "rgba(0,0,0,.85)"; g.strokeText(words, W / 2, y);
+        g.fillStyle = fits ? "#fff" : "#ffb3b3"; g.fillText(words, W / 2, y);
+      });
+    }
+  }
+  if (S.captions) {
+    // Centred, just above the bottom band the apps cover, text only.
+    const now = (ch.audio.captions || []).filter((c) => t >= c.start && t < c.end + 0.3);
+    if (now.length) {
+      g.textAlign = "center"; g.font = `600 ${Math.round(17 * u)}px -apple-system, "Noto Sans", sans-serif`;
+      const rows = now.flatMap((c) => wrap(g, c.text, W * 0.86));
+      const step = 22 * u, bottom = H * (H > W ? 0.815 : 0.92);
+      rows.forEach((s, j) => {
+        const y = bottom - (rows.length - 1 - j) * step;
+        g.lineWidth = 5 * u; g.strokeStyle = "rgba(0,0,0,.9)"; g.lineJoin = "round"; g.strokeText(s, W / 2, y);
+        g.fillStyle = "#fff"; g.fillText(s, W / 2, y);
+      });
+    }
+  }
+  const total = ch.duration;
+  $("tc").textContent = fmt(S.t) + " / " + fmt(total);
+  $("playhead").style.left = (100 * S.t / total) + "%";
+  document.querySelectorAll(".seg.current").forEach((e) => e.classList.remove("current"));
+  document.querySelectorAll(`[data-clip="${clip.id}"],[data-shot="${shot.id}"]`).forEach((e) => e.classList.add("current"));
+  document.querySelectorAll(".ref").forEach((e) => e.classList.toggle("live", panel.includes(e.dataset.id)));
+  document.querySelectorAll(".lineitem").forEach((e) => e.classList.toggle("live", linesAt(clip, t).some((l) => l.id === e.dataset.id)));
+  const live = new Set(cuesAt(t).map((c) => c.id));
+  document.querySelectorAll(".cueitem,.seg.cue").forEach((e) => e.classList.toggle("current", e.classList.contains("seg") && live.has(e.dataset.cue)));
+  document.querySelectorAll(".cueitem").forEach((e) => e.classList.toggle("live", live.has(e.dataset.cue)));
+  updateZoom();
+}
+
+/* ---------- paused hover: a panel's reference image at full resolution ---------- */
+let hover = null; // Pointer position in canvas pixels, or null when off the frame.
+function cellAt(p) { return p && (S.cells || []).find((c) => p.x >= c.x && p.x < c.x + c.w && p.y >= c.y && p.y < c.y + c.h); }
+function updateZoom() {
+  const z = $("zoom"), cell = S.playing ? null : cellAt(hover), url = cell && cell.ref.url;
+  $("stage").style.cursor = url ? "zoom-in" : "default";
+  if (!url) { z.hidden = true; return; }
+  if (z.dataset.url !== url) {
+    z.dataset.url = url;
+    const img = $("zoom-img"), ref = cell.ref, name = `${ref.label}${ref.kind === "place" ? " · set" : ref.kind === "prop" ? " · prop" : ""} · ${ref.file}`;
+    $("zoom-cap").textContent = name;
+    img.onload = () => { $("zoom-cap").textContent = `${name} · ${img.naturalWidth}×${img.naturalHeight}`; };
+    img.alt = ref.label;
+    img.src = url;
+  }
+  z.hidden = false;
+}
+function wrap(g, text, max) {
+  const words = text.split(" "), out = [];
+  let cur = "";
+  for (const w of words) { const next = cur ? cur + " " + w : w; if (g.measureText(next).width > max && cur) { out.push(cur); cur = w; } else cur = next; }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/* ---------- timeline ---------- */
+function renderTimeline() {
+  const ch = chapter(), total = ch.duration, pct = (s) => (100 * s / total) + "%";
+  const lanes = { clips: $("lane-clips"), shots: $("lane-shots"), lines: $("lane-lines") };
+  Object.values(lanes).forEach((l) => (l.innerHTML = ""));
+  ch.clips.forEach((c, i) => {
+    lanes.clips.insertAdjacentHTML("beforeend", `<div class="seg" data-clip="${esc(c.id)}" title="${esc(c.id)} · ${esc(c.summary)}" style="left:${pct(c.start)};width:calc(${pct(c.end - c.start)} - 2px);background:${i % 2 ? "var(--clip-b)" : "var(--clip-a)"}">${esc(c.beat || c.id)}</div>`);
+    c.shots.forEach((s) => lanes.shots.insertAdjacentHTML("beforeend", `<div class="seg" data-shot="${esc(s.id)}" title="${esc(s.id)} · ${esc(s.camera)}" style="left:${pct(s.start)};width:calc(${pct(s.end - s.start)} - 2px);background:var(--shot)">${esc(s.kind)}</div>`));
+    c.lines.forEach((l) => lanes.lines.insertAdjacentHTML("beforeend", `<div class="seg line ${l.fits ? "" : "over"} ${(l.problems || []).length ? "flawed" : ""}" title="${esc(l.speaker)}: ${esc(l.text)}${l.fits ? "" : " (longer than its slot)"}${(l.problems || []).length ? " (" + esc(l.problems.join("; ")) + ")" : ""}" style="left:${pct(l.start)};width:max(3px, calc(${pct(l.end - l.start)} - 1px));background:${speakerColor(ch, l.character_id)};opacity:.85;color:#0b1220">${esc(l.speaker)}</div>`));
+  });
+  // Where the score and the sound cues really play: a short score shows as a red gap, not as silence nobody noticed.
+  const lanesHtml = [];
+  const stack = (items) => {
+    // Overlapping cues take separate rows, so each one can be seen and pointed at.
+    const ends = [];
+    return items.map((c) => { let r = ends.findIndex((e) => e <= c.start + 1e-6); if (r < 0) { r = ends.length; ends.push(0); } ends[r] = c.end; return r; });
+  };
+  const lane = (label, segs, rows) => {
+    const h = Math.max(26, rows * 15);
+    lanesHtml.push(`<div class="lane sound" style="height:${h}px"><div class="label-col">${label}</div>${segs.join("")}</div>`);
+  };
+  const cueSeg = (c, row, rows) => {
+    const h = 100 / Math.max(rows, 1);
+    return `<div class="seg cue ${c.kind}${c.laid ? " post" : ""}" data-cue="${esc(c.id)}" title="${esc(cueKindName[c.kind])} · ${esc(c.id)} · ${fmt(c.start).slice(3)}–${fmt(c.end).slice(3)} · ${c.gain_db >= 0 ? "+" : ""}${c.gain_db} dB${c.duck_db ? ` · ${c.duck_db} dB under speech` : ""}${c.loop ? " · loop" : ""}${" · " + PLACED(c)}\n${esc(c.description)}" style="left:${pct(c.start)};width:max(3px, calc(${pct(c.end - c.start)} - 1px));top:${row * h}%;height:${h}%">${esc(c.description)}</div>`;
+  };
+  const score = ch.score;
+  const musicCues = cuesOf(ch).filter((c) => c.kind === "music");
+  if ((score && score.seconds != null) || musicCues.length) {
+    const scoreRows = score && score.seconds != null ? 1 : 0;
+    const rowsOf = stack(musicCues), rows = scoreRows + (musicCues.length ? Math.max(...rowsOf) + 1 : 0);
+    const segs = [];
+    if (scoreRows) {
+      const played = Math.min(score.seconds, score.end - score.start), stop = score.start + played, h = 100 / rows;
+      segs.push(`<div class="seg music${score.laid ? " post" : ""}" title="Score: ${played.toFixed(1)} s · ${PLACED(score)}" style="left:${pct(score.start)};width:calc(${pct(played)} - 2px);top:0;height:${h}%;line-height:${Math.max(26, rows * 15) / rows}px">${score.seconds.toFixed(1)} s of score</div>`);
+      if (!score.covers) segs.push(`<div class="seg gap" title="No music here" style="left:${pct(stop)};width:${pct(score.end - stop)};top:0;height:${h}%;line-height:${Math.max(26, rows * 15) / rows}px">no music for ${(score.end - stop).toFixed(1)} s</div>`);
+    }
+    musicCues.forEach((c, i) => segs.push(cueSeg(c, rowsOf[i] + scoreRows, rows)));
+    lane("Music", segs, rows);
+  }
+  const soundCues = cuesOf(ch).filter((c) => c.kind !== "music");
+  if (soundCues.length) {
+    const rowsOf = stack(soundCues), rows = Math.max(...rowsOf) + 1;
+    lane("Sound", soundCues.map((c, i) => cueSeg(c, rowsOf[i], rows)), rows);
+  }
+  $("sound-lanes").innerHTML = lanesHtml.join("");
+  const ruler = $("ruler"); ruler.innerHTML = "";
+  const step = total > 120 ? 15 : total > 40 ? 10 : 5;
+  for (let s = 0; s <= total; s += step) ruler.insertAdjacentHTML("beforeend", `<span style="left:${pct(s)}">${fmt(s).slice(0, 5)}</span>`);
+}
+function timelineSeek(e) {
+  const r = $("track").getBoundingClientRect();
+  seek(chapter().duration * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)));
+  S.focus = clipAt(S.t); renderSide();
+}
+
+/* ---------- side panel ---------- */
+function reviewOf(clip) {
+  const r = ((S.review[chapter().project_id] || {})[clip.id]) || { status: "pending", note: "" };
+  // A decision is about one version of a clip. After a rebuild that changed the clip, an
+  // approval no longer counts; a request for changes stays until the reviewer answers it.
+  const stale = r.status !== "pending" && r.clip_sha256 !== clip.sha256;
+  return { ...r, stale, status: stale && r.status === "approved" ? "pending" : r.status };
+}
+function renderClipList() {
+  const ch = chapter();
+  $("cliplist").innerHTML = ch.clips.map((c) => {
+    const r = reviewOf(c);
+    return `<div class="cliprow ${c === S.focus ? "current" : ""}" data-go="${esc(c.id)}"><span class="dot ${r.status}${r.stale ? " stale" : ""}"${r.stale ? ' title="Changed since your last review"' : ""}></span><span>${esc(c.id)}${c.beat ? ` <span class="k">· ${esc(c.beat)}</span>` : ""}</span><span class="t">${fmt(c.start).slice(0, 5)} · ${(c.frames / 24).toFixed(1)}s</span></div>`;
+  }).join("");
+  const done = ch.clips.filter((c) => reviewOf(c).status === "approved").length;
+  $("review-count").textContent = `${done}/${ch.clips.length} approved`;
+}
+function renderSide() {
+  const ch = chapter(), c = S.focus;
+  renderClipList();
+  $("clip-head").textContent = `Clip ${ch.clips.indexOf(c) + 1} of ${ch.clips.length} · ${fmt(c.start)}–${fmt(c.end)}`;
+  $("clip-card").innerHTML = `
+    <p><b>${esc(c.id)}</b> <span class="badge">${esc(c.scene_id)}</span> ${c.pacing ? `<span class="badge">${esc(c.pacing)}</span>` : ""} <span class="badge">${(c.frames / 24).toFixed(3)} s · ${c.shots.length} shot${c.shots.length > 1 ? "s" : ""}</span></p>
+    ${c.beat ? `<p><span class="k">Beat</span> ${esc(c.beat)}</p>` : ""}
+    <p>${esc(c.summary)}</p>
+    ${c.atmosphere ? `<p><span class="k">Atmosphere</span> ${esc(c.atmosphere)}</p>` : ""}
+    ${c.sound ? `<p><span class="k">Sound design</span> ${esc(c.sound)}</p>` : ""}
+    ${c.quiet ? `<p><span class="k">Quiet on purpose</span> ${esc(c.quiet)}</p>` : ""}
+    ${!ch.sync ? (() => {
+      const laid = c.laid_tunes;
+      const none = c.quiet ? '<span class="badge">quiet on purpose</span>' : '<span class="badge bad">none asked for or laid over</span>';
+      return `<p><span class="k">Clip music</span> ${c.tunes.length ? esc(c.tunes.join(" · ")) : laid.length ? '<span class="k">none asked for: the music is laid over</span>' : none}</p>`
+        + (laid.length ? `<p><span class="k">Laid music</span> ${esc(laid.join(" · "))} <span class="badge">same recording across every cut</span></p>` : "")
+        + `<p><span class="k">Sound asked for</span> ${esc(c.soundscape)}</p>`;
+    })() : ""}
+    ${c.continuity_in ? `<p><span class="k">Before</span> ${esc(c.continuity_in)}</p>` : ""}
+    ${c.continuity_out ? `<p><span class="k">After</span> ${esc(c.continuity_out)}</p>` : ""}
+    ${c.shots.map((s) => `<p><span class="k">${esc(s.id)} ${fmt(s.start).slice(3)}–${fmt(s.end).slice(3)}</span> ${MADE_BY[s.made_by] ? `<span class="badge">${esc(MADE_BY[s.made_by][0])}${s.code_note ? ": " + esc(s.code_note) : ""}</span> ` : ""}${esc(s.framing)} ${esc(s.camera)} ${esc(s.action)}${s.sound ? ` <span class="k">Sound:</span> ${esc(s.sound)}` : ""}${s.props.length ? ` <span class="k">Props:</span> ${esc(s.props.join(", "))}` : ""}${s.listeners.map((l) => ` <span class="k">${esc(l.name)} listens:</span> ${esc(l.action)}`).join("")}</p>`).join("")}`;
+  $("refs").innerHTML = c.references.map((r) => `<a class="ref" data-id="${esc(r.id)}" ${r.url ? `href="${esc(r.url)}" target="_blank"` : ""} title="${esc(r.file)}">${r.url ? `<img src="${esc(r.url)}" alt="${esc(r.label)}">` : `<div class="missing">Planned<br>${esc(r.id)}</div>`}<span class="cap">${esc(r.label)}${r.kind === "place" ? " · set" : r.kind === "prop" ? " · prop" : ""}</span></a>`).join("");
+  $("lines").innerHTML = c.lines.length ? c.lines.map((l) => `
+    <div class="lineitem" data-id="${esc(l.id)}">
+      <button data-audio="${esc(l.url || "")}" ${l.url ? "" : "disabled"} title="Play this recording">▶</button>
+      <div><div><span class="who" style="color:${speakerColor(ch, l.character_id)}">${esc(l.speaker)}</span> ${l.sung ? '<span class="badge">sung</span>' : ""} ${l.fits ? "" : '<span class="badge bad">longer than slot</span>'} ${(l.problems || []).map((x) => `<span class="badge bad">${esc(x)}</span>`).join(" ")} ${l.tries > 1 ? `<span class="badge warn">${(l.problems || []).length ? "best of " + l.tries : "recorded " + l.tries + " times"}</span>` : ""}</div>
+      <div>${esc(l.text)}</div>
+      <div class="sub">${fmt(l.start).slice(3)} · ${l.duration != null ? l.duration.toFixed(2) + " s recorded / " : ""}${(l.slot_end - l.start).toFixed(2)} s slot · ${esc(l.delivery)}</div></div>
+    </div>`).join("") : '<div class="k">No dialogue in this clip.</div>';
+  const clipCues = cuesOf(ch).filter((x) => x.start < c.end && x.end > c.start);
+  $("lines").insertAdjacentHTML("beforeend", clipCues.map((x) => `
+    <div class="cueitem" data-cue="${esc(x.id)}">
+      <button data-audio="${esc(x.url || "")}" ${x.url ? "" : "disabled"} title="Play this cue on its own, before its level and fades">▶</button>
+      <div><div><span class="kind ${x.kind}">${esc(cueKindName[x.kind])}</span> <b>${esc(x.id)}</b> ${x.loop ? '<span class="badge">loop</span>' : ""} <span class="badge">${PLACED(x)}</span></div>
+      <div>${esc(x.description)}</div>
+      <div class="sub k">${fmt(x.start).slice(3)}–${fmt(x.end).slice(3)} · ${(x.end - x.start).toFixed(2)} s · ${x.gain_db >= 0 ? "+" : ""}${x.gain_db} dB${x.duck_db ? ` · ${x.duck_db} dB under speech` : ""} · ${esc(x.file)}</div></div>
+    </div>`).join(""));
+  const r = reviewOf(c);
+  ["approved", "changes", "pending"].forEach((s) => { const b = $("r-" + s); b.classList.toggle("on", r.status === s && s !== "pending"); b.classList.toggle(s, true); });
+  $("note").value = S.drafts[draftKey()] ?? r.note ?? "";
+  $("save-status").textContent = !r.stale ? "" : r.status === "changes"
+    ? "This clip was revised after your note. Review it again, then approve it or keep the request."
+    : "This clip changed after you approved it. Review it again.";
+}
+function renderChapter(at = 0) {
+  const ch = chapter();
+  const cv = $("stage");
+  cv.width = ch.width; cv.height = ch.height;
+  fitStage();
+  $("res").textContent = `${ch.width}×${ch.height} · ${ch.orientation} · 24 fps`;
+  const hasMix = ch.audio.mixed;
+  $("mix").disabled = !hasMix;
+  if (!mixes(ch).includes(S.mix)) S.mix = "full";
+  $("mix").textContent = hasMix ? mixName(ch) : "Dialogue";
+  syncLayers();
+  if (!hasMix) $("mix").textContent = "Dialogue";
+  document.querySelectorAll("#tabs button").forEach((b, i) => b.classList.toggle("on", i === S.ch));
+  $("voices").innerHTML = ch.characters.map((c) => `<div class="voice"><button data-audio="${esc(c.voice || "")}" ${c.voice ? "" : "disabled"}>▶</button><span><b>${esc(c.name)}</b> <span class="k">${c.voice ? "the voice used" : "no voice made here"}${c.voice_removed_seconds ? ` · ${c.voice_removed_seconds.toFixed(1)} s of gaps removed` : ""}</span></span></div>`).join("");
+  const spoken = ch.clips.flatMap((c) => c.lines), stops = ch.strict ? ". The film cannot be made with it." : ".";
+  const flawed = spoken.filter((l) => (l.problems || []).length).map((l) => `Line ${l.id}: ${l.problems.join("; ")}${stops}`);
+  const long = spoken.filter((l) => !l.fits).map((l) => `Line ${l.id} is longer than its place. The film cannot be made with it.`);
+  const short = ch.score && ch.score.covers === false
+    ? [`The score is ${ch.score.seconds.toFixed(1)} s long and has ${(ch.score.end - ch.score.start).toFixed(1)} s to fill. ${ch.score.allow_short ? "The rest has no music." : "The film cannot be made with it."}`]
+    : [];
+  const previewNotes = ch.sync ? [] : ["This plays the recordings that the clips follow. Each clip makes its own sound from them, so listen to the words and the lips again once the clips are made."
+    + (ch.audio.followed || (ch.score && ch.score.laid) || cuesOf(ch).some((c) => c.laid) ? " Music and sounds with a dashed edge are laid over the clips and play exactly as they do here." : "")];
+  const notes = [...previewNotes, ...short, ...flawed, ...long, ...ch.notes, ...ch.planned_images.map((id) => `Image ${id} is still planned.`)];
+  $("notes-section").hidden = !notes.length;
+  $("notes").innerHTML = notes.map((n) => `<li>${esc(n)}</li>`).join("");
+  S.t = Math.min(at, ch.duration - 1 / 48); S.focus = clipAt(S.t);
+  renderTimeline(); renderSide(); draw();
+  buffer(ch.audio.full).catch(() => {});
+}
+
+/* ---------- a resizable preview: drag its lower edge or the side panel's edge, or expand it ---------- */
+const LAYOUT = "eon-film-layout";
+const layout = (() => { try { return JSON.parse(localStorage.getItem(LAYOUT)) || {}; } catch (e) { return {}; } })();
+const saveLayout = () => { try { localStorage.setItem(LAYOUT, JSON.stringify(layout)); } catch (e) {} };
+function fitStage() {
+  if (!S.m) return;
+  const ch = chapter(), cv = $("stage"), wrap = $("stage-wrap");
+  // Only the frame scales, never the drawing: past 1x the browser enlarges the delivery-size canvas.
+  const k = Math.max(0.05, Math.min((wrap.clientWidth - 22) / ch.width, (wrap.clientHeight - 22) / ch.height, 4));
+  cv.style.width = Math.floor(ch.width * k) + "px"; cv.style.height = Math.floor(ch.height * k) + "px";
+  cv.title = `Preview at ${Math.round(k * 100)}% of ${ch.width}×${ch.height}`;
+}
+function applyLayout() {
+  const wrap = $("stage-wrap");
+  if (layout.stage) { wrap.style.height = layout.stage + "px"; wrap.classList.add("sized"); }
+  else { wrap.style.height = ""; wrap.classList.remove("sized"); }
+  document.documentElement.style.setProperty("--aside", (layout.aside || 380) + "px");
+  document.body.classList.toggle("expanded", !!layout.expanded);
+  $("expand").classList.toggle("on", !!layout.expanded);
+  $("expand").textContent = layout.expanded ? "⤡ Side panel" : "⤢ Expand";
+  fitStage();
+}
+function dragger(handle, move) {
+  handle.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    const start = { x: e.clientX, y: e.clientY, stage: $("stage-wrap").getBoundingClientRect().height };
+    handle.classList.add("dragging"); document.body.classList.add("resizing");
+    const onMove = (ev) => { move(ev, start); applyLayout(); };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", () => {
+      window.removeEventListener("mousemove", onMove);
+      handle.classList.remove("dragging"); document.body.classList.remove("resizing"); saveLayout();
+    }, { once: true });
+  });
+}
+dragger($("row-resize"), (ev, start) => {
+  layout.stage = Math.round(Math.max(160, Math.min(window.innerHeight * 2, start.stage + ev.clientY - start.y)));
+});
+dragger($("col-resize"), (ev) => {
+  layout.aside = Math.round(Math.max(260, Math.min(window.innerWidth - 360, window.innerWidth - ev.clientX - 3)));
+});
+$("row-resize").addEventListener("dblclick", () => { delete layout.stage; saveLayout(); applyLayout(); });
+$("col-resize").addEventListener("dblclick", () => { delete layout.aside; saveLayout(); applyLayout(); });
+$("expand").onclick = () => { layout.expanded = !layout.expanded; saveLayout(); applyLayout(); };
+new ResizeObserver(() => fitStage()).observe($("stage-wrap"));
+window.addEventListener("resize", fitStage);
+
+/* ---------- review ---------- */
+// A note being written stays while the reader looks at other clips.
+const draftKey = () => chapter().project_id + "/" + S.focus.id;
+$("note").addEventListener("input", () => { S.drafts[draftKey()] = $("note").value; });
+async function saveReview(status) {
+  const c = S.focus, ch = chapter(), key = draftKey();
+  const entry = { project_id: ch.project_id, clip_id: c.id, clip_sha256: c.sha256, status: status || reviewOf(c).status, note: $("note").value };
+  let res, body;
+  try {
+    res = await fetch("/api/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(entry) });
+    body = await res.json();
+  } catch (e) {
+    // Nothing was recorded, so the page must not show the decision as made.
+    $("save-status").textContent = "Not saved: this page has stopped. Ask the agent to open the mockup again.";
+    return;
+  }
+  if (!res.ok) { $("save-status").textContent = "Not saved: " + (body.error || res.statusText); return; }
+  S.review = body;
+  delete S.drafts[key];
+  renderSide();
+  $("save-status").textContent = "Saved";
+}
+
+/* ---------- wiring ---------- */
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("[data-audio]");
+  if (a && a.dataset.audio) { playSolo(a.dataset.audio).catch(() => {}); return; }
+  const go = e.target.closest("[data-go]");
+  if (go) { const c = chapter().clips.find((x) => x.id === go.dataset.go); S.focus = c; seek(c.start); renderSide(); return; }
+});
+$("stage").addEventListener("mousemove", (e) => {
+  const cv = $("stage"), r = cv.getBoundingClientRect();
+  hover = { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height };
+  updateZoom();
+});
+$("stage").addEventListener("mouseleave", () => { hover = null; updateZoom(); });
+$("track").addEventListener("mousedown", (e) => { timelineSeek(e); const move = (ev) => timelineSeek(ev); window.addEventListener("mousemove", move); window.addEventListener("mouseup", () => window.removeEventListener("mousemove", move), { once: true }); });
+$("play").onclick = () => (S.playing ? pause() : play());
+const stepClip = (d) => { const cs = chapter().clips; const i = Math.min(cs.length - 1, Math.max(0, cs.indexOf(S.focus) + d)); S.focus = cs[i]; seek(cs[i].start); renderSide(); };
+$("prev").onclick = () => stepClip(-1);
+$("next").onclick = () => stepClip(1);
+$("loop").onclick = () => { S.loop = !S.loop; $("loop").classList.toggle("on", S.loop); if (S.loop && (S.t < S.focus.start || S.t >= S.focus.end)) seek(S.focus.start); };
+const restart = () => { if (S.playing) { S.t = Math.max(0, ctx.currentTime - startedAt); play(); } };
+$("mix").onclick = () => { const list = mixes(chapter()); S.mix = list[(list.indexOf(S.mix) + 1) % list.length]; syncLayers(); restart(); };
+Object.keys(LAYER_NAMES).forEach((k) => ($("lay-" + k).onclick = () => {
+  if (!(chapter().audio.layers || {})[k]) return;
+  const was = S.mix;
+  S.layers[k] = !S.layers[k];
+  if (was !== "layers") { S.mix = "layers"; syncLayers(); restart(); } else syncLayers();
+}));
+$("captions").onclick = () => { S.captions = !S.captions; syncLayers(); draw(); };
+$("overlay").onclick = () => { S.overlay = !S.overlay; $("overlay").classList.toggle("on", S.overlay); draw(); };
+$("text").onclick = () => { S.text = !S.text; $("text").classList.toggle("on", S.text); draw(); };
+$("safe").onclick = () => { S.safe = !S.safe; $("safe").classList.toggle("on", S.safe); draw(); };
+["approved", "changes", "pending"].forEach((s) => ($("r-" + s).onclick = () => saveReview(s)));
+$("save").onclick = () => saveReview();
+// Shortcuts own the keyboard: a focused button must not also click on Space or Enter.
+document.addEventListener("keyup", (e) => { if (e.target.tagName === "BUTTON" && (e.code === "Space" || e.key === "Enter")) e.preventDefault(); });
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "TEXTAREA") return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return; // Copy, select all and the like belong to the browser.
+  if (e.target.tagName === "BUTTON" && e.code === "Space") e.preventDefault();
+  const f = 1 / 24;
+  if (e.code === "Space") { e.preventDefault(); S.playing ? pause() : play(); }
+  else if (e.key === "ArrowRight") seek(S.t + (e.shiftKey ? f : 1));
+  else if (e.key === "ArrowLeft") seek(S.t - (e.shiftKey ? f : 1));
+  else if (e.key === "]") stepClip(1);
+  else if (e.key === "[") stepClip(-1);
+  else if (e.key === "l" || e.key === "L") $("loop").click();
+  else if (e.key === "m" || e.key === "M") $("mix").click();
+  else if (e.key === "o" || e.key === "O") $("overlay").click();
+  else if (e.key === "1") $("lay-voice").click();
+  else if (e.key === "2") $("lay-music").click();
+  else if (e.key === "3") $("lay-sound").click();
+  else if (e.key === "4") $("captions").click();
+  else if (e.key === "t" || e.key === "T") $("text").click();
+  else if (e.key === "f" || e.key === "F") $("expand").click();
+  else if (e.key === "a" || e.key === "A") saveReview("approved");
+  else if (e.key === "c" || e.key === "C") { saveReview("changes"); $("note").focus(); }
+  else return;
+  if (!S.playing && S.focus !== clipAt(S.t) && !S.loop) { S.focus = clipAt(S.t); renderSide(); }
+});
+
+async function load() {
+  const r = await fetch("/api/film"), body = await r.json();
+  if (!r.ok) throw new Error(body.error);
+  // Stay where the reader was, if this is a new version of the same film.
+  const was = S.m && chapter().project_id, at = S.t;
+  pause();
+  S.m = body.film; S.review = body.review; S.version = body.version;
+  const same = S.m.chapters.findIndex((c) => c.project_id === was);
+  S.ch = Math.max(0, same); S.t = 0; S.loop = false; $("loop").classList.remove("on");
+  document.title = S.m.title;
+  $("title").textContent = S.m.title;
+  $("series-meta").textContent = `${S.m.chapters.length} chapter${S.m.chapters.length > 1 ? "s" : ""} · ${fmt(S.m.duration).slice(0, 5)} · still pictures, with the real sound`;
+  $("tabs").innerHTML = S.m.chapters.map((c, i) => `<button data-ch="${i}">${esc(c.chapter ? "Ch " + c.chapter.index + " · " + c.chapter.title : c.title)}<small>${fmt(c.duration).slice(0, 5)} · ${c.clips.length} clips</small></button>`).join("");
+  document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => { pause(); S.ch = +b.dataset.ch; renderChapter(); }));
+  applyLayout();
+  renderChapter(same < 0 ? 0 : at);
+}
+// The film can be made again while the page is open, and another film can be opened in it.
+async function news() {
+  let now;
+  try { now = await (await fetch("/api/news")).json(); }
+  catch (e) { $("gone").textContent = "This page has stopped"; $("gone").hidden = false; return; }
+  $("gone").hidden = true;
+  if (now.version !== S.version) await load().catch(() => {});
+}
+load().catch((e) => { document.querySelector(".left").innerHTML = `<div class="empty">Could not load the film: ${esc(e.message)}</div>`; }).then(() => setInterval(news, 2000));
+</script>
+</body>
+</html>

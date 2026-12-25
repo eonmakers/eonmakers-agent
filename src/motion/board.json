@@ -1,0 +1,150 @@
+{
+ "title": "Three Core Shapes on HTML5 Canvas",
+ "topic": "Canvas Primitives",
+ "language": "EN",
+ "speakers": [
+  {
+   "id": "host",
+   "name": "Narrator",
+   "voice": "voice.wav",
+   "voice_text": "The exact words of voice.wav.",
+   "tone": "primary"
+  }
+ ],
+ "music": {
+  "style": "acoustic",
+  "mood": "calm",
+  "tempo": 92,
+  "key": "G",
+  "seed": 7
+ },
+ "finale": {
+  "banner": "Rectangles + Paths + Arcs = Every 2D Diagram!",
+  "badge": "Full Map • Canvas 2D Shapes"
+ },
+ "scenes": [
+  {
+   "id": "s1_setup",
+   "title": "Two Lines to Grab Your 2D Brush",
+   "purpose": "Show the HTML canvas tag and getContext('2d') call.",
+   "template": "code_anatomy",
+   "lines": [
+    {
+     "id": "l01",
+     "speaker": "host",
+     "text": "Every HTML5 Canvas drawing begins with two lines: a canvas tag with explicit width and height, and getContext two-D to grab your digital paintbrush."
+    }
+   ],
+   "visual": {
+    "header_label": "MINIMAL HTML + JS SETUP:",
+    "code_lines": [
+     "<canvas id=\"pad\" width=\"800\" height=\"450\"></canvas>",
+     "const ctx = pad.getContext('2d');"
+    ],
+    "callouts": [
+     {
+      "title": "1. <canvas> Surface",
+      "lines": [
+       "800 × 450 pixel grid",
+       "Top-left corner is (0, 0)"
+      ],
+      "highlight": "Your Blank Board",
+      "tone": "primary"
+     },
+     {
+      "title": "2. 2D Context (ctx)",
+      "lines": [
+       "Holds fillStyle & strokeStyle",
+       "Draws shapes, text & images"
+      ],
+      "highlight": "Your Paintbrush",
+      "tone": "accent"
+     }
+    ]
+   },
+   "sfx": [
+    {
+     "sound": "typing",
+     "line": "l01",
+     "phrase": "two lines"
+    },
+    {
+     "sound": "pop",
+     "line": "l01",
+     "phrase": "getContext"
+    }
+   ]
+  },
+  {
+   "id": "s2_shapes",
+   "title": "Three Building Blocks Draw Anything",
+   "purpose": "Introduce fillRect, paths, and arcs in a clean numbered grid.",
+   "template": "concept_grid",
+   "lines": [
+    {
+     "id": "l02",
+     "speaker": "host",
+     "text": "With ctx ready, fillRect stamps boxes, beginPath with lineTo connects custom lines, and arc draws smooth circles."
+    },
+    {
+     "id": "l03",
+     "speaker": "host",
+     "text": "Combine rectangles, paths, and arcs, and you can build any two-D diagram right in the browser."
+    }
+   ],
+   "visual": {
+    "cards": [
+     {
+      "badge": "1",
+      "title": "fillRect()",
+      "lines": [
+       "Instant solid rectangle",
+       "(x, y, width, height)"
+      ],
+      "highlight": "Bars, cards & walls",
+      "tone": "primary",
+      "line_id": "l02"
+     },
+     {
+      "badge": "2",
+      "title": "lineTo()",
+      "lines": [
+       "Start with beginPath()",
+       "Connect points & stroke()"
+      ],
+      "highlight": "Arrows & graphs",
+      "tone": "accent",
+      "line_id": "l02"
+     },
+     {
+      "badge": "3",
+      "title": "arc()",
+      "lines": [
+       "Center (x, y) + radius",
+       "0 to 2π radians"
+      ],
+      "highlight": "Circles & particles",
+      "tone": "dark",
+      "line_id": "l02"
+     }
+    ]
+   },
+   "sfx": [
+    {
+     "sound": "whoosh",
+     "at": 0
+    },
+    {
+     "sound": "click",
+     "line": "l02",
+     "phrase": "beginPath"
+    },
+    {
+     "sound": "chime",
+     "line": "l03",
+     "phrase": "any two-D diagram"
+    }
+   ]
+  }
+ ]
+}

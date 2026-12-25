@@ -1,6 +1,6 @@
 //! `eon cut`: delete parts of a video in the browser. A lossless save joins the kept parts without
 //! re-encoding, so its cuts fall on keyframes. A frame-accurate save re-encodes the whole video.
-use crate::web::{self, Reply, Request, Tool};
+use crate::web::{self, Reply, Request, Tool, real, text};
 use crate::{Result, ffmpeg};
 use base64::Engine;
 use clap::{Args, ValueEnum};
@@ -72,24 +72,6 @@ pub fn run(options: Options) -> Result<()> {
 }
 
 // ---------------------------------------------------------------- paths
-
-/// The full path, with links followed.
-fn real(path: &Path) -> Result<PathBuf> {
-    let path = match (path.strip_prefix("~"), env::home_dir()) {
-        (Ok(rest), Some(home)) => home.join(rest),
-        _ => path.to_path_buf(),
-    };
-    let full = fs::canonicalize(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    // Windows gives \\?\C:\..., which other programs do not all accept.
-    Ok(match full.to_str().and_then(|s| s.strip_prefix(r"\\?\")).filter(|s| s.as_bytes().get(1) == Some(&b':')) {
-        Some(plain) => PathBuf::from(plain),
-        None => full,
-    })
-}
-
-fn text(path: &Path) -> Result<&str> {
-    path.to_str().ok_or_else(|| format!("{}: this name cannot be used", path.display()))
-}
 
 fn name(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()

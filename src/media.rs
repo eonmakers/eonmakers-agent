@@ -1,7 +1,8 @@
 //! Commands that make media. Defaults and limits belong to the service, so a value is sent only when given.
 use crate::Result;
 use crate::api::Api;
-use crate::{config, job};
+use crate::picture::{self, Cell};
+use crate::{art, config, ffmpeg, flash, job, letter};
 use clap::{Args, Subcommand};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -37,6 +38,12 @@ pub enum Command {
         /// Sharpen faces shorter than this many pixels
         #[arg(long, value_name = "PIXELS")]
         sharpen_faces_below: Option<u64>,
+        /// The clip's exact sound, as long as the clip. The picture follows it
+        #[arg(long, conflicts_with = "audio")]
+        soundtrack: Option<PathBuf>,
+        /// The clip holds small words to be read, such as a sign. Slower
+        #[arg(long)]
+        readable_text: bool,
         #[command(flatten)]
         run: Run,
     },
@@ -57,6 +64,12 @@ pub enum Command {
         /// Longest speech to make, in seconds
         #[arg(long)]
         max_duration: Option<f64>,
+        /// A recording whose feeling to follow, with --voice. Any speaker will do
+        #[arg(long, requires = "voice", conflicts_with_all = ["voice_text", "voice_text_file", "max_duration"])]
+        feeling: Option<PathBuf>,
+        /// How closely to follow the feeling, from 0 to 1
+        #[arg(long, requires = "feeling")]
+        feeling_strength: Option<f64>,
         #[command(flatten)]
         run: Run,
     },
@@ -97,6 +110,18 @@ pub enum Command {
         #[command(flatten)]
         run: Run,
     },
+    /// Look at a video: put frames of it on one sheet
+    Frames(Frames),
+    /// Put words on a blank, glowing screen in a video, following it as the camera moves
+    Letter(letter::Letter),
+    /// Check a video for flashing light that can cause seizures
+    Flash { video: PathBuf },
+    /// Cut a sheet of icons into clear pictures
+    Icons(art::Icons),
+    /// Remove a green background
+    Cutout(art::Cutout),
+    /// Turn drawings on a green background into pixel art
+    Sprites(art::Sprites),
     /// List the models, or one model's inputs and limits
     Models { model: Option<String> },
     /// See how requests are going, without waiting
@@ -114,6 +139,33 @@ pub enum Command {
         #[arg(required = true)]
         out: Vec<PathBuf>,
     },
+}
+
+#[derive(Args)]
+pub struct Frames {
+    video: PathBuf,
+    /// The sheet, such as sheet.jpg
+    #[arg(long)]
+    out: PathBuf,
+    /// Start and end of the part to look at, in seconds
+    #[arg(long)]
+    from: Option<f64>,
+    #[arg(long)]
+    to: Option<f64>,
+    /// These times instead, in seconds, such as 1.5,4,7.25
+    #[arg(long, value_delimiter = ',', conflicts_with_all = ["from", "to", "count"])]
+    at: Vec<f64>,
+    /// Lines at each tenth of the width and height, to read places from
+    #[arg(long)]
+    grid: bool,
+    /// How many frames, spread evenly
+    #[arg(long, default_value_t = 16, value_parser = clap::value_parser!(u32).range(1..=100))]
+    count: u32,
+    #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..=20))]
+    columns: u32,
+    /// Width of each frame. More shows more detail
+    #[arg(long, default_value_t = 384, value_parser = clap::value_parser!(u32).range(32..=4096))]
+    width: u32,
 }
 
 #[derive(Args)]
@@ -214,7 +266,7 @@ impl Input {
 
 pub fn run(command: Command) -> Result<()> {
     match command {
-        Command::Video { prompt, duration, size, image, audio, video, first_frame, last_frame, sharpen_faces_below, run } => {
+        Command::Video { prompt, duration, size, image, audio, video, first_frame, last_frame, sharpen_faces_below, soundtrack, readable_text, run } => {
             let input = Input::default()
                 .set("prompt", words(prompt.prompt, prompt.prompt_file)?)
                 .set("duration", duration)
@@ -225,18 +277,22 @@ pub fn run(command: Command) -> Result<()> {
                 .file("video_url", video)?
                 .file("first_frame_url", first_frame)?
                 .file("last_frame_url", last_frame)?
-                .set("restore_faces_below", sharpen_faces_below);
+                .file("soundtrack_url", soundtrack)?
+                .set("restore_faces_below", sharpen_faces_below)
+                .set("readable_text", readable_text.then_some(true));
             make("ntense/video", input, run)
         }
-        Command::Speech { text, voice, voice_text, voice_text_file, language, max_duration, run } => {
-            let model = if voice.voice.is_some() { "ntense/speech/voice-clone" } else { "ntense/speech/voice-design" };
+        Command::Speech { text, voice, voice_text, voice_text_file, language, max_duration, feeling, feeling_strength, run } => {
+            let model = if feeling.is_some() { "indexteam/indextts-2.5" } else if voice.voice.is_some() { "ntense/speech/voice-clone" } else { "ntense/speech/voice-design" };
             let input = Input::default()
                 .set("text", words(text.text, text.text_file)?)
                 .set("voice_description", words(voice.voice_description, voice.voice_description_file)?)
                 .file("audio_url", voice.voice)?
                 .set("reference_text", words(voice_text, voice_text_file)?)
                 .set("language", language)
-                .set("max_duration", max_duration);
+                .set("max_duration", max_duration)
+                .file("emotion_audio_url", feeling)?
+                .set("emotion_strength", feeling_strength);
             make(model, input, run)
         }
         Command::Music { prompt, lyrics, max_duration, run } => {
@@ -257,6 +313,12 @@ pub fn run(command: Command) -> Result<()> {
             let described = api()?.get(&format!("models/{}", path.splitn(3, '/').take(2).collect::<Vec<_>>().join("/")))?;
             make(&path, typed(&path, &described, &set, &file)?, run)
         }
+        Command::Frames(frames) => sheet(&frames),
+        Command::Letter(letter) => letter::run(&letter),
+        Command::Flash { video } => flash::run(&video),
+        Command::Icons(o) => art::icons(&o),
+        Command::Cutout(o) => art::cutout(&o),
+        Command::Sprites(o) => art::sprites(&o),
         Command::Models { model } => models(&api()?, model.as_deref()),
         Command::Status { out } => {
             let api = api()?;
@@ -264,13 +326,38 @@ pub fn run(command: Command) -> Result<()> {
         }
         Command::Fetch { out, wait_minutes } => {
             let api = api()?;
-            each(out, |path| job::fetch(&api, path, Duration::from_secs(wait_minutes * 60)).map(|file| format!("saved as {}", file.display())))
+            each(out, |path| job::fetch(&api, path, Duration::from_secs(wait_minutes * 60), true).map(|file| format!("saved as {}", file.display())))
         }
         Command::Cancel { out } => {
             let api = api()?;
             each(out, |path| job::cancel(&api, path))
         }
     }
+}
+
+/// How long a video lasts, in seconds.
+pub fn length(video: &Path) -> Result<f64> {
+    let args = ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"].map(std::ffi::OsStr::new);
+    let raw = ffmpeg::run("ffprobe", args.into_iter().chain([video.as_os_str()]))?;
+    String::from_utf8_lossy(&raw).trim().parse().map_err(|_| format!("{} does not say how long it is", video.display()))
+}
+
+fn sheet(o: &Frames) -> Result<()> {
+    let mut times = o.at.clone();
+    if times.is_empty() {
+        let (from, to) = (o.from.unwrap_or(0.0), o.to.map_or_else(|| length(&o.video), Ok)?);
+        if from >= to {
+            return Err("--from must come before --to".into());
+        }
+        times = picture::spread(from, to, o.count as usize);
+    }
+    let cells: Vec<_> = picture::frames(&o.video, &times, o.width as usize & !1)?.into_iter().zip(&times).map(|(mut picture, t)| {
+        if o.grid { picture::grid(&mut picture) }
+        Ok(Cell { label: format!("{t:.2} s"), picture, other: false })
+    }).collect::<Result<_>>()?;
+    picture::sheet(&cells, o.columns as usize).save(&o.out)?;
+    println!("{}", o.out.display());
+    Ok(())
 }
 
 fn api() -> Result<Api> {
@@ -290,7 +377,7 @@ fn make(model: &str, input: Input, run: Run) -> Result<()> {
         println!("{}: {}", path.display(), job::status(&api, &path)?);
         return Ok(());
     }
-    let file = job::fetch(&api, &path, Duration::from_secs(run.wait_minutes * 60))?;
+    let file = job::fetch(&api, &path, Duration::from_secs(run.wait_minutes * 60), true)?;
     println!("{}", file.display());
     Ok(())
 }

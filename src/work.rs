@@ -1,0 +1,476 @@
+//! Published works, and sending your own: one folder with the same structure for every film, lab, game, event and term.
+use crate::api::{Api, random_hex, text};
+use crate::library::{field, inside, is_name, megabytes, search};
+use crate::{Result, config, web};
+use clap::{Subcommand, ValueEnum};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const FILE: u64 = 64 * 1024 * 1024;
+const FILES: usize = 2000;
+const ALL: u64 = 1024 * 1024 * 1024;
+const TYPES: &str = "html css js mjs ts sh json md txt csv svg vtt srt py gd glsl png jpg jpeg gif webp avif mp3 m4a ogg wav flac mp4 webm glb ktx2 blend woff2";
+const LISTS: [&str; 2] = ["item.json", "rights.json"];
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+pub enum Kind { Film, Lab, Game, Scene, Event, Term, Person, Place }
+impl Kind {
+    fn name(self) -> &'static str {
+        match self { Kind::Film => "film", Kind::Lab => "lab", Kind::Game => "game", Kind::Scene => "scene", Kind::Event => "event", Kind::Term => "term", Kind::Person => "person", Kind::Place => "place" }
+    }
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Find published works. Give one short phrase for each
+    Find {
+        #[arg(required = true, num_args = 1..=20)]
+        needs: Vec<String>,
+        /// Only this kind
+        #[arg(long)]
+        kind: Option<Kind>,
+    },
+    /// Show one published work, such as event/gold-rush
+    Show {
+        item: String,
+        /// Save it here as a contribution folder, with its original files, ready to change
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Add an item to a contribution folder, ready to fill in
+    New {
+        folder: PathBuf,
+        kind: Kind,
+        /// Its id: small letters, digits and hyphens
+        id: String,
+    },
+    /// Check a contribution folder
+    Check { folder: PathBuf },
+    /// Show a contribution folder in the browser, each item as visitors will see it
+    Preview {
+        folder: PathBuf,
+        #[command(flatten)]
+        web: web::Options,
+    },
+    /// Check a contribution folder, send it and ask for a review
+    Submit {
+        folder: PathBuf,
+        /// Send only the finished work. Its models, project files and originals stay on this computer
+        #[arg(long)]
+        no_share: bool,
+        /// Show what would be sent
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Send an idea in words, for our agent to look at
+    Draft {
+        #[arg(long)]
+        text_file: PathBuf,
+    },
+    /// Show your contributions, or one of them with its review
+    Status { id: Option<String> },
+    /// Take back a contribution that has not been accepted
+    Withdraw { id: String },
+}
+
+pub fn run(command: Command) -> Result<()> {
+    let api = || config::service().map(Api::new);
+    match command {
+        Command::Find { needs, kind } => {
+            let filter = kind.map_or(json!({}), |kind| json!({ "kind": kind.name() }));
+            for result in search(&api()?, "works", &needs, filter)? {
+                println!("{}:", field(&result, "need"));
+                let found = result["matches"].as_array().cloned().unwrap_or_default();
+                if found.is_empty() {
+                    println!("  nothing");
+                }
+                for w in found {
+                    println!("  {}: {}{}", field(&w, "item"), field(&w, "title"), w["year"].as_f64().map_or(String::new(), |y| format!(" ({y})")));
+                }
+            }
+            Ok(())
+        }
+        Command::Show { item, out } => show(&api()?, &item, out.as_deref()),
+        Command::New { folder, kind, id } => new(&folder, kind, &id),
+        Command::Check { folder } => {
+            let package = Package::read(&folder, true)?;
+            println!("{} is ready to send: {}", folder.display(), package.size());
+            Ok(())
+        }
+        Command::Preview { folder, web } => crate::preview::run(&folder, &web),
+        Command::Submit { folder, no_share, dry_run } => {
+            let package = Package::read(&folder, !no_share)?;
+            if dry_run {
+                for f in &package.files {
+                    println!("{}", f.at);
+                }
+                println!("{}. Nothing was sent.", package.size());
+                return Ok(());
+            }
+            package.submit(&api()?)
+        }
+        Command::Draft { text_file } => {
+            let words = fs::read_to_string(&text_file).map_err(|e| format!("{}: {e}", text_file.display()))?;
+            let (api, id) = (api()?, uuid()?);
+            api.post("contributions", &json!({ "draft": { "id": id, "text": words.trim(), "share": true, "files": [] } }))?;
+            api.post(&format!("contributions/{id}/submit"), &json!({}))?;
+            println!("Sent. Follow it with: eon work status {id}");
+            Ok(())
+        }
+        Command::Status { id: None } => {
+            let all = api()?.get("contributions")?;
+            for c in all["contributions"].as_array().into_iter().flatten() {
+                println!("{}  {}  {}", field(c, "id"), said(field(c, "status")), field(c, "summary").lines().next().unwrap_or(""));
+            }
+            Ok(())
+        }
+        Command::Status { id: Some(id) } => {
+            print_one(&api()?.get(&format!("contributions/{}", contribution(&id)?))?);
+            Ok(())
+        }
+        Command::Withdraw { id } => {
+            api()?.delete(&format!("contributions/{}", contribution(&id)?))?;
+            println!("Taken back. Its files are deleted from the service.");
+            Ok(())
+        }
+    }
+}
+
+fn said(status: &str) -> String {
+    status.replace('_', " ")
+}
+fn contribution(id: &str) -> Result<&str> {
+    if id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') { Ok(id) } else { Err(format!("{id} is not a contribution's id. See them with: eon work status")) }
+}
+fn print_one(c: &Value) {
+    println!("{}: {}", field(c, "id"), said(field(c, "status")));
+    for m in c["messages"].as_array().into_iter().flatten().skip(1) {
+        println!("\n{}: {}", if field(m, "author") == "you" { "You" } else { "Review" }, field(m, "body"));
+    }
+}
+
+pub fn split(item: &str) -> Result<(&str, &str)> {
+    item.split_once('/').filter(|(kind, id)| ["event", "film", "lab", "game", "scene", "term", "person", "place"].contains(kind) && is_name(id))
+        .ok_or_else(|| format!("{item} is not a work. Name one like event/gold-rush"))
+}
+
+fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn show(api: &Api, item: &str, out: Option<&Path>) -> Result<()> {
+    split(item)?;
+    let work = api.get(&format!("works/{item}"))?;
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let (own, base) = (list(&work["files"]), work["version"].as_u64().unwrap_or(0));
+    // The files of the contributions behind it. The newest contribution comes first, and an older file of the same name is not wanted.
+    let mut names: BTreeSet<String> = own.iter().map(|f| field(f, "path").to_string()).collect();
+    let sources: Vec<Value> = list(&work["sources"]).iter().flat_map(|s| list(&s["files"])).filter(|f| names.insert(field(f, "path").to_string())).collect();
+    let given: Vec<(&Value, bool)> = own.iter().filter(|f| f["share"] != false).map(|f| (f, true)).chain(sources.iter().map(|f| (f, false))).collect();
+    let size = |files: &mut dyn Iterator<Item = &Value>| megabytes(Some(files.map(|f| f["bytes"].as_u64().unwrap_or(0)).sum()));
+    // A big game: its parts are not given, and one feature is taken at a time.
+    let limit = work["feature"]["files"].as_u64().map(|files| {
+        format!("This is a big game, so improve one feature of it and do not rebuild it. Its code and models are not given.\nPut at most {files} new files, {} in all, in feature/, and say in \"summary\" what they do and where in the game they belong", megabytes(work["feature"]["bytes"].as_u64()))
+    });
+    let Some(out) = out else {
+        let words = work["words"].as_object().cloned().unwrap_or_default();
+        println!("{item}, version {base}: {}", field(words.get("en").unwrap_or(&Value::Null), "title"));
+        println!("{:#}", work["data"]);
+        println!("words/en.json: {:#}", words.get("en").unwrap_or(&Value::Null));
+        println!("Languages: {}", words.keys().cloned().collect::<Vec<_>>().join(", "));
+        for role in ["finished", "asset", "original", "project"] {
+            let some: Vec<&Value> = given.iter().map(|(f, _)| *f).filter(|f| f["role"] == role).collect();
+            if !some.is_empty() {
+                println!("{role}: {} files, {}", some.len(), size(&mut some.iter().copied()));
+            }
+        }
+        for a in list(&work["assets"]) {
+            println!("In the library: {} ({})", field(&a, "id"), field(&a, "title"));
+        }
+        for note in list(&work["notes"]) {
+            println!("Note: {}", note.as_str().unwrap_or(""));
+        }
+        if let Some(limit) = &limit {
+            println!("{limit}");
+        }
+        println!("Save it to change it: eon work show {item} --out FOLDER");
+        return Ok(());
+    };
+    let (place, listed) = (out.join("items").join(item), out.join("contribution.json"));
+    if place.exists() {
+        return Err(format!("{} is already there. Choose another folder", place.display()));
+    }
+    println!("{} files, {}", given.len(), size(&mut given.iter().map(|(f, _)| *f)));
+    let mut rights = Map::new();
+    for (file, own) in &given {
+        let (path, sha, bytes) = (text(file, "path")?, text(file, "sha256")?, file["bytes"].as_u64().unwrap_or(0));
+        let to = inside(&place, &path)?;
+        match file["url"].as_str() {
+            Some(url) => api.download_public(url, bytes, &to)?,
+            None => api.download(&format!("works/{item}/files/{sha}"), bytes, &to)?,
+        }
+        if digest(&fs::read(&to).map_err(|e| format!("{}: {e}", to.display()))?) != sha {
+            let _ = fs::remove_file(&to);
+            return Err(format!("{path} did not arrive as it was saved. Try again"));
+        }
+        let mut row = json!({ "role": file["role"], "maker": file["maker"], "source": file["source"], "licence": file["licence"] });
+        if *own {
+            row["sha256"] = json!(sha);
+        } else {
+            for name in ["library", "from", "made"] {
+                if file[name].is_string() { row[name] = file[name].clone(); }
+            }
+        }
+        rights.insert(path, row);
+    }
+    let kept: Vec<&Value> = own.iter().filter(|f| f["share"] == false).collect();
+    for file in kept.iter().filter(|f| f["role"] == "finished") {
+        rights.insert(text(file, "path")?, json!({ "role": "finished", "maker": file["maker"], "source": file["source"], "licence": file["licence"], "sha256": file["sha256"], "bytes": file["bytes"] }));
+    }
+    write(&place.join("item.json"), &work["data"])?;
+    for (lang, words) in work["words"].as_object().into_iter().flatten() {
+        write(&inside(&place.join("words"), &format!("{lang}.json"))?, words)?;
+    }
+    write(&place.join("rights.json"), &Value::Object(rights))?;
+    let mut c = if listed.exists() { read(&listed)? } else { json!({ "format": 1, "id": uuid()?, "summary": "", "items": [] }) };
+    c["items"].as_array_mut().ok_or("contribution.json has no list of items")?.push(json!({ "item": item, "change": "update", "base": base }));
+    write(&listed, &c)?;
+    println!("{}: ready to change. rights.json lists where each file came from", place.display());
+    for note in list(&work["notes"]) {
+        println!("Note: {}", note.as_str().unwrap_or(""));
+    }
+    if let Some(limit) = limit {
+        println!("{limit}");
+    }
+    println!("Then say in {} what you changed, and look at it with: eon work preview {}", listed.display(), out.display());
+    Ok(())
+}
+
+fn write(path: &Path, value: &Value) -> Result<()> {
+    let folder = path.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(folder).and_then(|()| fs::write(path, format!("{value:#}\n"))).map_err(|e| format!("{}: {e}", path.display()))
+}
+fn read(path: &Path) -> Result<Value> {
+    let raw = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_str(&raw).map_err(|e| format!("{}: {e}", path.display()))
+}
+fn uuid() -> Result<String> {
+    let h = random_hex(16)?;
+    Ok(format!("{}-{}-4{}-a{}-{}", &h[..8], &h[8..12], &h[13..16], &h[17..20], &h[20..32]))
+}
+
+fn new(folder: &Path, kind: Kind, id: &str) -> Result<()> {
+    if !is_name(id) {
+        return Err("an id has small letters, digits and hyphens, such as tide-clock".into());
+    }
+    let (item, list) = (format!("{}/{id}", kind.name()), folder.join("contribution.json"));
+    let place = folder.join("items").join(kind.name()).join(id);
+    if place.exists() {
+        return Err(format!("{} is already there", place.display()));
+    }
+    let mut c = if list.exists() { read(&list)? } else { json!({ "format": 1, "id": uuid()?, "summary": "", "items": [] }) };
+    c["items"].as_array_mut().ok_or("contribution.json has no list of items")?.push(json!({ "item": item, "change": "new" }));
+    let mut data = json!({ "format": 1, "kind": kind.name(), "id": id });
+    let (more, words) = match kind {
+        Kind::Person => (json!({ "born": null, "died": null }), json!({ "title": "" })),
+        Kind::Place => (json!({ "lat": 0, "lon": 0, "precision": "site", "sources": [] }), json!({ "title": "" })),
+        Kind::Lab | Kind::Game | Kind::Scene => (json!({ "about": { "events": [], "terms": [] }, "run": { "page": "page/index.html" }, "minutes": 3, "cover": "media/cover.webp", "controls": ["touch", "keys"], "sources": [] }), json!({ "title": "", "blurb": "" })),
+        Kind::Film => (json!({ "about": { "events": [], "terms": [] }, "video": "media/film.mp4", "poster": "media/cover.webp", "seconds": 0, "captions": { "en": "media/en.vtt" }, "sources": [] }), json!({ "title": "", "summary": "" })),
+        Kind::Event => (json!({ "field": "", "time": 0, "date": "", "location": { "lat": 0, "lon": 0 }, "cover": "media/cover.webp", "terms": [], "sources": [] }), json!({ "title": "", "place": "", "summary": "" })),
+        Kind::Term => (json!({ "parent": null, "events": [], "cover": "media/cover.webp" }), json!({ "title": "", "summary": "", "why": "" })),
+    };
+    data.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    write(&place.join("item.json"), &data)?;
+    write(&place.join("words/en.json"), &words)?;
+    write(&list, &c)?;
+    println!("Fill in {} and add its files. Then: eon work check {}", place.display(), folder.display());
+    Ok(())
+}
+
+struct Sent {
+    /// As in `items/lab/tide-clock/page/index.html`.
+    at: String,
+    path: PathBuf,
+    sha: String,
+    bytes: u64,
+}
+pub struct Package {
+    pub body: Value,
+    files: Vec<Sent>,
+}
+impl Package {
+    fn size(&self) -> String {
+        format!("{} files, {}", self.files.len(), megabytes(Some(self.files.iter().map(|f| f.bytes).sum())))
+    }
+
+    fn read(folder: &Path, share: bool) -> Result<Package> {
+        let (package, wrong) = Package::look(folder, share)?;
+        if wrong.is_empty() { Ok(package) } else { Err(format!("{} needs changes:\n  {}", folder.display(), wrong.join("\n  "))) }
+    }
+
+    /// Finds what the service would refuse, all of it at once. The service checks everything again.
+    pub fn look(folder: &Path, share: bool) -> Result<(Package, Vec<String>)> {
+        let list = folder.join("contribution.json");
+        let mut c = read(&list)?;
+        let (mut wrong, mut items, mut files) = (vec![], vec![], vec![]);
+        if field(&c, "summary").trim().len() < 10 {
+            wrong.push("contribution.json: say in \"summary\" what this is or changes".to_string());
+        }
+        if field(&c, "id").is_empty() {
+            c["id"] = json!(uuid()?);
+            write(&list, &c)?;
+        }
+        let named: Vec<Value> = c["items"].as_array().cloned().unwrap_or_default();
+        if named.is_empty() {
+            wrong.push("contribution.json: \"items\" is empty. Add one with: eon work new".into());
+        }
+        for change in &named {
+            let item = field(change, "item");
+            if let Err(message) = split(item) {
+                wrong.push(format!("contribution.json: {message}"));
+            } else if change["change"] != "remove" {
+                items.push(one(folder, item, share, &mut files, &mut wrong)?);
+            }
+            if change["change"] == "update" && !change["base"].is_u64() {
+                wrong.push(format!("contribution.json: {item} needs \"base\", the version it was started from. See it with: eon work show {item}"));
+            }
+        }
+        if files.len() > FILES {
+            wrong.push(format!("there are {} files. The most is {FILES}", files.len()));
+        }
+        if files.iter().map(|f| f.bytes).sum::<u64>() > ALL {
+            wrong.push("the files are over 1 GB together".into());
+        }
+        c["format"] = json!(1);
+        c["share"] = json!(share);
+        Ok((Package { body: json!({ "contribution": c, "items": items }), files }, wrong))
+    }
+
+    fn submit(&self, api: &Api) -> Result<()> {
+        let id = text(&self.body["contribution"], "id")?;
+        let answer = api.post("contributions", &self.body)?;
+        let missing: BTreeSet<&str> = answer["missing"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let mut sent = BTreeSet::new();
+        for file in self.files.iter().filter(|f| missing.contains(f.sha.as_str())) {
+            if sent.insert(&file.sha) {
+                let bytes = fs::read(&file.path).map_err(|e| format!("{}: {e}", file.path.display()))?;
+                api.put_file(&format!("contributions/{id}/files/{}", file.sha), &bytes).map_err(|e| format!("{}: {e}", file.at))?;
+                println!("sent {}", file.at);
+            }
+        }
+        if let Some(sha) = missing.iter().find(|m| !sent.contains(&m.to_string())) {
+            return Err(format!("the service asks for a file that is not in the folder: {sha}. Save the work again with: eon work show"));
+        }
+        api.post(&format!("contributions/{id}/submit"), &json!({}))?;
+        println!("Sent for review. Follow it with: eon work status {id}");
+        Ok(())
+    }
+}
+
+fn one(folder: &Path, item: &str, share: bool, files: &mut Vec<Sent>, wrong: &mut Vec<String>) -> Result<Value> {
+    let (kind, id) = split(item)?;
+    let (place, at) = (folder.join("items").join(kind).join(id), format!("items/{item}"));
+    let mut found = vec![];
+    walk(&place, "", &mut found, wrong, &at)?;
+    let data = read(&place.join("item.json")).unwrap_or_else(|e| { wrong.push(e); Value::Null });
+    let rights = if found.iter().any(|f| f == "rights.json") { read(&place.join("rights.json"))? } else { json!({}) };
+    let none = Map::new();
+    let rights = rights.as_object().unwrap_or(&none);
+    let key = config::service().ok().map(|s| s.key);
+    let (mut words, mut rows) = (Map::new(), vec![]);
+    for path in found.iter().filter(|f| !LISTS.contains(&f.as_str())) {
+        let whole = place.join(path);
+        if let Some(lang) = path.strip_prefix("words/").and_then(|p| p.strip_suffix(".json")) {
+            match read(&whole) {
+                Ok(w) if field(&w, "title").trim().is_empty() => wrong.push(format!("{at}/{path}: the title is empty")),
+                Ok(w) => { words.insert(lang.to_string(), w); }
+                Err(e) => wrong.push(e),
+            }
+            continue;
+        }
+        let row = rights.iter().filter(|(name, _)| path == *name || path.starts_with(&format!("{}/", name.trim_end_matches('/')))).max_by_key(|(name, _)| name.len()).map(|(_, row)| row);
+        let role = row.and_then(|r| r["role"].as_str()).unwrap_or(if path.starts_with("project/") { "project" } else if path.starts_with("originals/") { "original" } else { "finished" });
+        if !share && role != "finished" {
+            continue;
+        }
+        let bytes = fs::read(&whole).map_err(|e| format!("{}: {e}", whole.display()))?;
+        let sha = digest(&bytes);
+        // As it was saved from EonMakers. The service has it, whatever its type or size.
+        let same = row.is_some_and(|r| r["sha256"] == sha.as_str());
+        let ending = path.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_lowercase());
+        if !same && !TYPES.split(' ').any(|t| t == ending) {
+            wrong.push(format!("{at}/{path}: this type of file is not accepted. Read: eon guide work"));
+        }
+        if !same && (bytes.is_empty() || bytes.len() as u64 > FILE) {
+            wrong.push(format!("{at}/{path}: a file must have from 1 byte to 64 MB"));
+        }
+        if key.as_ref().is_some_and(|k| bytes.windows(k.len()).any(|w| w == k.as_bytes())) {
+            wrong.push(format!("{at}/{path}: your API key is in this file. Take it out"));
+        }
+        let mut line = json!({ "path": path, "sha256": sha, "bytes": bytes.len(), "role": role, "maker": "contributor", "source": "generated", "licence": "EonMakers contribution", "share": share });
+        for name in ["maker", "source", "licence", "library", "from", "made"] {
+            // A file that stays here cannot be named as the origin of one that is sent.
+            if let Some(value) = row.map(|r| &r[name]).filter(|v| v.is_string() && (share || !["from", "made"].contains(&name))) {
+                line[name] = value.clone();
+            }
+        }
+        rows.push(line);
+        files.push(Sent { at: format!("{at}/{path}"), path: whole, sha, bytes: bytes.len() as u64 });
+    }
+    // What its maker does not share stays at EonMakers. The list still names it, so the work is whole.
+    let away: Vec<&String> = rights.iter().filter(|(name, r)| !found.contains(*name) && r["sha256"].is_string() && r["bytes"].is_u64()).map(|(name, _)| name).collect();
+    for name in &away {
+        let mut line = rights[*name].clone();
+        line["path"] = json!(name);
+        line["share"] = json!(false);
+        rows.push(line);
+    }
+    for name in rights.keys().filter(|n| !away.contains(n) && !found.iter().any(|f| f == *n || f.starts_with(&format!("{}/", n.trim_end_matches('/'))))) {
+        wrong.push(format!("{at}/rights.json: there is no {name}"));
+    }
+    if !words.contains_key("en") {
+        wrong.push(format!("{at}/words/en.json: is needed, with a title"));
+    }
+    if data["kind"] != kind || data["id"] != id {
+        wrong.push(format!("{at}/item.json: \"kind\" and \"id\" must be {kind} and {id}"));
+    }
+    if ["film", "lab", "game", "scene"].contains(&kind) && !["events", "terms"].iter().any(|k| data["about"][k].as_array().is_some_and(|a| !a.is_empty())) {
+        wrong.push(format!("{at}/item.json: name at least one event or term in \"about\". Look with: eon work find"));
+    }
+    let mut needed: Vec<(&str, &Value)> = [("run.page", &data["run"]["page"]), ("video", &data["video"]), ("cover", &data["cover"]), ("poster", &data["poster"])].into();
+    needed.extend(data["captions"].as_object().into_iter().flatten().map(|(_, path)| ("captions", path)));
+    for (name, path) in needed {
+        if let Some(path) = path.as_str().filter(|p| !found.iter().chain(away.iter().copied()).any(|f| f == p)) {
+            wrong.push(format!("{at}/item.json: \"{name}\" names {path}, which is not in the folder"));
+        }
+    }
+    Ok(json!({ "item": item, "data": data, "words": words, "files": { "format": 1, "item": item, "files": rows } }))
+}
+
+/// Every file, by its path with `/`. Hidden files stay here, and links are refused.
+fn walk(place: &Path, under: &str, found: &mut Vec<String>, wrong: &mut Vec<String>, at: &str) -> Result<()> {
+    let folder = under.split('/').filter(|p| !p.is_empty()).fold(place.to_path_buf(), |p, part| p.join(part));
+    let mut entries: Vec<_> = fs::read_dir(&folder).map_err(|e| format!("{}: {e}", folder.display()))?.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = if under.is_empty() { name.clone() } else { format!("{under}/{name}") };
+        let kind = entry.file_type().map_err(|e| format!("{path}: {e}"))?;
+        if !name.starts_with(|c: char| c.is_ascii_alphanumeric()) || name.contains("..") || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+            wrong.push(format!("{at}/{path}: use only letters, digits, dots, hyphens and underscores in names"));
+        } else if kind.is_dir() {
+            walk(place, &path, found, wrong, at)?;
+        } else if kind.is_file() {
+            found.push(path);
+        } else {
+            wrong.push(format!("{at}/{path}: is a link. Put the file itself there"));
+        }
+    }
+    Ok(())
+}

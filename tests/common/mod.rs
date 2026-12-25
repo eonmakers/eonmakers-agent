@@ -124,7 +124,9 @@ fn ordinary(seen: &Seen, polls: &AtomicU32) -> Answer {
 pub struct Place(pub PathBuf);
 impl Place {
     pub fn new(name: &str) -> Self {
-        let path = env::temp_dir().join(format!("eon-test-{}-{name}", std::process::id()));
+        // Tests run at the same time, and two may choose the same name.
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let path = env::temp_dir().join(format!("eon-test-{}-{}-{name}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         Place(path)
@@ -189,4 +191,53 @@ pub fn names(folder: &Path) -> Vec<String> {
     let mut names: Vec<_> = fs::read_dir(folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     names.sort();
     names
+}
+
+/// Whether ffmpeg is here. The tests that need it are skipped without it, except in CI.
+pub fn has_ffmpeg() -> bool {
+    let here = Command::new("ffmpeg").arg("-version").output().is_ok();
+    if !here {
+        assert!(env::var_os("CI").is_none(), "ffmpeg is missing");
+        eprintln!("skipped: no ffmpeg");
+    }
+    here
+}
+
+/// Stops the pages of a place when the test ends, even if it fails.
+pub struct Pages<'a>(pub &'a Place);
+impl Drop for Pages<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.eon(&["web", "stop", "--force"]);
+    }
+}
+impl Pages<'_> {
+    /// The addresses of the running pages.
+    pub fn running(&self) -> Vec<String> {
+        self.0.eon(&["web", "status"]).good().lines().filter_map(|l| l.split_whitespace().find(|w| w.starts_with("http"))).map(str::to_string).collect()
+    }
+}
+
+pub struct Got(pub u16, pub ureq::http::HeaderMap, pub Vec<u8>);
+impl Got {
+    pub fn json(&self) -> Value {
+        serde_json::from_slice(&self.2).unwrap()
+    }
+}
+pub fn ask(url: &str, path: &str, headers: &[(&str, &str)], body: Option<Value>) -> Got {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let mut request = ureq::http::Request::builder().uri(format!("{}{path}", url.trim_end_matches('/'))).method(if body.is_some() { "POST" } else { "GET" });
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let mut response = match body {
+        Some(body) => agent.run(request.body(body.to_string().into_bytes()).unwrap()).unwrap(),
+        None => agent.run(request.body(()).unwrap()).unwrap(),
+    };
+    Got(response.status().as_u16(), response.headers().clone(), response.body_mut().read_to_vec().unwrap())
+}
+pub fn get(url: &str, path: &str) -> Value {
+    ask(url, path, &[], None).json()
+}
+pub fn post(url: &str, path: &str, body: Value) -> Got {
+    ask(url, path, &[], Some(body))
 }

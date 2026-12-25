@@ -3,8 +3,8 @@ mod common;
 use common::*;
 use std::fs;
 
-fn guides() -> Vec<(String, String)> {
-    let place = Place::new("list");
+fn guides(name: &str) -> Vec<(String, String)> {
+    let place = Place::new(name);
     let list = place.eon(&["guide"]).good();
     let topics: Vec<_> = list.lines().skip(2).map(|l| l.split(':').next().unwrap().to_string()).collect();
     assert_eq!(topics.len(), fs::read_dir("guides").unwrap().count(), "every guide file is listed");
@@ -28,14 +28,14 @@ fn words(line: &str) -> Vec<String> {
 #[test]
 fn every_command_in_a_guide_works() {
     let mut tried = 0;
-    for (topic, text) in guides() {
+    for (topic, text) in guides("list-commands") {
         for block in text.split("```sh\n").skip(1) {
             let block = block.split("```").next().unwrap();
             for command in format!("\n{block}").split("\neon ").skip(1) {
                 let args = words(command);
                 let place = Place::new(&format!("guide-{topic}-{tried}"));
                 for (i, arg) in args.iter().enumerate() {
-                    if ["--text-file", "--prompt-file", "--voice", "--voice-text-file", "--voice-description-file", "--image"].contains(&arg.as_str()) {
+                    if ["--text-file", "--prompt-file", "--voice", "--voice-text-file", "--voice-description-file", "--image", "--feeling"].contains(&arg.as_str()) {
                         place.write(&args[i + 1], "words");
                     }
                 }
@@ -51,22 +51,33 @@ fn every_command_in_a_guide_works() {
 }
 
 #[test]
+fn the_plan_in_the_guide_is_good() {
+    let place = Place::new("guide-plan");
+    let text = place.eon(&["guide", "film-plan"]).good();
+    place.write("plan.json", text.split("```json\n").nth(1).unwrap().split("```").next().unwrap());
+    let said = place.eon(&["film", "check", "plan.json"]).good();
+    assert_eq!(said.lines().count(), 1, "the example needs no notes: {said}");
+}
+
+#[test]
 fn guides_stay_short_and_point_to_each_other() {
-    let guides = guides();
+    let guides = guides("list-words");
     let skill = fs::read_to_string("skills/eonmakers/SKILL.md").unwrap();
     assert!(skill.len() <= 1200, "the entry skill is loaded in every session: {} bytes", skill.len());
     assert!(skill.starts_with("---\nname: eonmakers\ndescription: "));
     for (topic, text) in &guides {
         assert!(text.len() <= 6000, "{topic} is {} bytes", text.len());
     }
-    for text in guides.iter().map(|g| &g.1).chain([&skill]) {
+    let entry = ("skill".to_string(), skill);
+    for (topic, text) in guides.iter().chain([&entry]) {
         for named in text.split("eon guide ").skip(1) {
             let named: String = named.chars().take_while(|c| c.is_ascii_lowercase() || *c == '-').collect();
             assert!(named.is_empty() || guides.iter().any(|(t, _)| *t == named), "no guide called {named}");
         }
         let lower = text.to_lowercase();
         for private in ["comfy", "workflow", "safetensors", "lora", "colab", "gpu", "codecopsd", "python", "accent", "/users/", "192.168"] {
-            assert!(!lower.contains(private), "a guide mentions {private}");
+            // On a whiteboard, accent is the name of a colour. Blender's scripts are Python.
+            assert!(!lower.contains(private) || [("board", "accent"), ("model-blender", "python")].contains(&(topic.as_str(), private)), "{topic} mentions {private}");
         }
     }
 }

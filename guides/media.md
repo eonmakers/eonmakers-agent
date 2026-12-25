@@ -6,6 +6,7 @@
 | A spoken line | `eon media speech` | `speech` |
 | A song or score | `eon media music` | `music` |
 | A sound effect or ambience | `eon media sound` | `sound` |
+| A 3D shot | drawn on this computer | `scene` |
 
 ```sh
 eon media speech --text-file line-01.txt --voice voices/mara.flac --voice-text-file voices/mara.txt --out lines/line-01

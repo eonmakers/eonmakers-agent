@@ -1,4 +1,4 @@
-//! The media service: named models, files, requests and results.
+//! The service: named models, files, requests and results, the shared library and contributions.
 use crate::Result;
 use crate::config::Service;
 use serde_json::{Value, json};
@@ -59,6 +59,16 @@ impl Api {
     pub fn put(&self, route: &str, body: &Value) -> Result<Value> {
         Ok(self.json(Method::PUT, route, Some(body), None)?)
     }
+    pub fn post(&self, route: &str, body: &Value) -> Result<Value> {
+        Ok(self.json(Method::POST, route, Some(body), None)?)
+    }
+    pub fn delete(&self, route: &str) -> Result<Value> {
+        Ok(self.json(Method::DELETE, route, None, None)?)
+    }
+    /// One file as it is, without a form around it.
+    pub fn put_file(&self, route: &str, bytes: &[u8]) -> Result<Value> {
+        Ok(retry(|| read_json(self.send(&Method::PUT, route, &[("content-type", "application/octet-stream")], bytes)?))?)
+    }
     /// Safe to repeat with the same `key`: the service returns the first request again.
     pub fn submit(&self, model: &str, input: &Value, key: &str) -> std::result::Result<Value, Failure> {
         self.json(Method::POST, &format!("queue/{model}"), Some(input), Some(key))
@@ -95,7 +105,10 @@ impl Api {
         let answer: Value = response.body_mut().with_config().limit(64 * 1024).read_to_vec().ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
         let kind = answer["type"].as_str().unwrap_or("");
         let detail = answer["detail"].as_str().unwrap_or("the media service gave no reason");
-        let message = format!("{detail} [{status}{}{kind}]", if kind.is_empty() { "" } else { " " });
+        let mut message = format!("{detail} [{status}{}{kind}]", if kind.is_empty() { "" } else { " " });
+        for problem in answer["problems"].as_array().into_iter().flatten() {
+            message += &format!("\n  {}: {}", problem["at"].as_str().unwrap_or(""), problem["message"].as_str().unwrap_or(""));
+        }
         Err(match status {
             408 | 425 | 429 | 500 | 502 | 503 | 504 => Failure::Again(message, wait),
             409 if kind == "conflict" => Failure::Again(message, wait),
@@ -122,9 +135,25 @@ impl Api {
 
     /// Save a result at `to`. A partial file never appears under that name.
     pub fn download(&self, url: &str, size: u64, to: &Path) -> Result<()> {
+        self.save(size, to, || self.send(&Method::GET, url, &[], &[]))
+    }
+
+    /// Save a file from a public address. The key is not sent there.
+    pub fn download_public(&self, url: &str, size: u64, to: &Path) -> Result<()> {
+        let local = |u: &str| u.starts_with("http://127.0.0.1:");
+        if !(url.starts_with("https://") || local(url) && local(&self.service.base)) {
+            return Err(format!("the service sent an address that is not safe: {url}"));
+        }
+        self.save(size, to, || {
+            let response = self.agent.get(url).call().map_err(|e| Failure::Again(format!("could not reach {url}: {e}"), None))?;
+            if response.status().as_u16() == 200 { Ok(response) } else { Err(Failure::Again(format!("{url} answered {}", response.status().as_u16()), None)) }
+        })
+    }
+
+    fn save(&self, size: u64, to: &Path, get: impl Fn() -> std::result::Result<Response<Body>, Failure>) -> Result<()> {
         let part = to.with_file_name(format!("{}.part", to.file_name().unwrap_or_default().to_string_lossy()));
         let saved = retry(|| {
-            let mut response = self.send(&Method::GET, url, &[], &[])?;
+            let mut response = get()?;
             let local = |e: std::io::Error| Failure::Final(format!("{}: {e}", part.display()));
             let mut file = File::create(&part).map_err(local)?;
             let mut reader = response.body_mut().as_reader();

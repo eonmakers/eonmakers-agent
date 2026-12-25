@@ -1,13 +1,26 @@
 //! `eon`: tools and guides for making educational films, games and labs with an AI agent.
 mod api;
+mod art;
+mod browser;
 mod config;
 mod cut;
 mod ffmpeg;
+mod flash;
+mod film;
 mod guide;
 mod job;
+mod lab;
+mod letter;
+mod library;
 mod media;
+mod model;
+mod motion;
+mod picture;
+mod setup;
 mod skills;
 mod web;
+mod preview;
+mod work;
 
 use clap::{Parser, Subcommand};
 use std::process::ExitCode;
@@ -30,11 +43,31 @@ enum Command {
     /// Make video, speech, music and sound effects
     #[command(subcommand)]
     Media(media::Command),
+    /// Make a film of several clips: plan it, review it, make the clips, join and finish them
+    #[command(subcommand)]
+    Film(film::Command),
+    /// Make an explainer video from moving graphics or a whiteboard, with a voice, music and sounds
+    #[command(subcommand)]
+    Motion(motion::Command),
+    /// Start, play and check an interactive lab
+    #[command(subcommand)]
+    Lab(lab::Command),
+    /// Build a 3D model from a short description, measured from a video or photos
+    #[command(subcommand)]
+    Model(model::Command),
+    /// Find finished models, textures and sounds to use again
+    #[command(subcommand)]
+    Library(library::Command),
+    /// Find published works, and contribute your own
+    #[command(subcommand)]
+    Work(work::Command),
     /// Delete parts of a video on a page in the browser
     Cut(cut::Options),
     /// See or stop the pages that eon has open in the browser
     #[command(subcommand)]
     Web(web::Command),
+    /// See or install the programs that eon works with: ffmpeg, and Godot or Blender for 3D models
+    Setup(setup::Options),
     /// Add the EonMakers skill to Codex, Claude Code or agy
     #[command(subcommand)]
     Skills(skills::Command),
@@ -44,8 +77,15 @@ fn main() -> ExitCode {
     let outcome = match Cli::parse().command {
         Command::Guide { topic } => guide::run(topic.as_deref()),
         Command::Media(command) => media::run(command),
+        Command::Film(command) => film::run(command),
+        Command::Motion(command) => motion::run(command),
+        Command::Lab(command) => lab::run(command),
+        Command::Model(command) => model::run(command),
+        Command::Library(command) => library::run(command),
+        Command::Work(command) => work::run(command),
         Command::Cut(options) => cut::run(options),
         Command::Web(command) => web::run(command),
+        Command::Setup(options) => setup::run(options),
         Command::Skills(command) => skills::run(command),
     };
     match outcome {

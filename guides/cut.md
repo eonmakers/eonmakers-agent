@@ -15,4 +15,4 @@ eon web stop cut
 - **If it says there are unsaved cuts,** ask the user to save or remove them. Do not use `--force` without their yes.
 - **When the user has finished,** `eon web status` shows whether it was saved. Then stop the page. **Done** on the page also stops it.
 
-It needs ffmpeg. If it is missing, the command says how to install it.
+It needs ffmpeg. If it is missing: `eon setup ffmpeg`.

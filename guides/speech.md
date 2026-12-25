@@ -36,6 +36,14 @@ eon media speech --text-file line-01.txt --voice voices/mara.flac --voice-text-f
 - One clean speaker works best, with no music, echo or long silence. Only the first 30 seconds are used, so end on a whole phrase.
 - Use a real person's voice only with their permission.
 
+**With a feeling.** `--feeling` takes a second recording, of anyone, and follows its mood while keeping the voice. It has no `--voice-text`.
+
+```sh
+eon media speech --text-file line-02.txt --voice voices/mara.flac --feeling refs/worried.flac --feeling-strength 0.6 --out lines/line-02
+```
+
+Start near 0.6. Higher follows the mood more closely, and the voice less. For English, Chinese, Japanese, Arabic and Spanish.
+
 ## The text
 
 The text holds only the words to say. Punctuation shapes the pauses. Directions such as `[sighing]` or "pause here" are read aloud. Set `--language` when it is not English.

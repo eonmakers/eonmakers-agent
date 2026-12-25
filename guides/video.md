@@ -6,7 +6,7 @@ One prompt makes one clip. Match its timing to `--duration`. Write in English, a
 
 `--image` files are `<Picture 1>`, `<Picture 2>`… in the order given, `--audio` files are `<Audio 1>`…, and `--video` is `<Video 1>`. `--first-frame` and `--last-frame` have no label: describe them in words. Give a clip at least one picture. Look and cast drift without one.
 
-- **Pictures** keep a person, place or object the same. A blurred or cropped face stays wrong, so fix the picture first.
+- **Pictures** keep a person, place or object the same (`eon guide person`). A blurred or cropped face stays wrong, so fix the picture first.
 - **Audio** guides a voice's sound or the music's style. The clip's audio is newly made and is not a copy.
 - **Video** lends its motion or camera move. Say which.
 - **First and last frames** are guides. The clip opens or ends on a frame like the picture, not on an exact copy.

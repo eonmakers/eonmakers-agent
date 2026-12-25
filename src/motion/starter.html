@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Motion scene</title>
+<style>
+  /* An example to replace: choose your own colours, type and pictures. The clock follows
+     the frames, so CSS animations, Web Animations, SVG, canvas, WebGL and libraries on
+     requestAnimationFrame are all exact. Do not move things with setTimeout or setInterval. */
+  :root { --bg: #0f1226; --ink: #f4f5fb; --soft: #c9cdea; --panel: #262b55; --accent: #6c7bff; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg);
+    font-family: "Avenir Next", "Segoe UI", Inter, "Noto Sans", system-ui, sans-serif; color: var(--ink); }
+  .stage { position: absolute; inset: 0; display: grid; place-items: center; }
+  .scene { position: absolute; inset: 0; display: grid; align-content: center; gap: 3vh;
+    padding: 9vh 6vw 13vh; opacity: 0; }
+  .scene h1 { font-size: 10vh; line-height: 1.1; margin: 0; max-width: 24ch; }
+  .scene p { font-size: 4.4vh; line-height: 1.4; margin: 0; max-width: 46ch; color: var(--soft); }
+  .scene img { max-height: 46vh; max-width: 60vw; object-fit: contain; border-radius: 1.2vh; }
+  .scene video { position: absolute; right: 5vw; bottom: 12vh; width: 42vw; max-height: 46vh;
+    object-fit: contain; border-radius: 1.2vh; }
+  .fill { display: grid; grid-template-columns: repeat(20, 1fr); gap: 1.6vh; padding: 3vh; border-radius: 2vh;
+    border: 0.5vh solid var(--accent); background: var(--panel); }
+  .fill i { aspect-ratio: 1; border-radius: 50%; background: var(--ink); }
+  .steps { display: grid; gap: 3vh; margin: 0; padding: 0; list-style: none; }
+  .steps li { font-size: 6.4vh; display: flex; gap: 2vw; align-items: center; padding: 2.6vh 2vw; border-radius: 1.6vh;
+    background: var(--panel); }
+  .steps li b { color: var(--accent); font-size: 6.4vh; }
+  .flow { display: flex; align-items: center; gap: 0; }
+  .flow .box { font-size: 5vh; padding: 14vh 3vw; border-radius: 1.4vh; background: var(--panel);
+    border: 0.3vh solid var(--accent); white-space: nowrap; }
+  .flow .arrow { height: 1vh; flex: 1; background: var(--accent); transform-origin: left center; }
+  .callout { justify-self: start; font-size: 5vh; padding: 2vh 2.4vw; border-radius: 1.2vh;
+    background: var(--accent); color: var(--bg); font-weight: 700; }
+  .progress { position: absolute; left: 0; bottom: 0; height: 0.8vh; background: var(--accent); }
+  .speakers { position: absolute; right: 5vw; top: 6vh; display: flex; gap: 2vw; }
+  .speaker { font-size: 2.8vh; padding: 0.8vh 1.6vw; border-radius: 99vh; background: var(--panel); opacity: 0.45; }
+  .speaker.on { opacity: 1; background: var(--accent); }
+</style>
+<div class="stage" id="stage"></div>
+<div class="speakers" id="speakers"></div>
+<div class="progress" id="progress"></div>
+<script>
+  // window.MOTION holds {timeline, plan, fps, width, height}. Opened by itself, the page shows a sample.
+  const MOTION = window.MOTION || {
+    plan: {format: 'solo', speakers: [{id: 'host', name: 'Host'}],
+           scenes: [{id: 'one', title: 'Motion scene', purpose: 'Replace this starter.'}]},
+    timeline: {seconds: 4, scenes: [{id: 'one', title: 'Motion scene', start: 0, end: 4, lines: []}]},
+  };
+  const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  // When a line starts, or when a phrase in it is spoken. A wrong line or phrase stops the video.
+  const cue = (line, phrase) => !window.MOTION_TIME ? 0
+    : phrase ? MOTION_TIME.phrase(line, phrase) : MOTION_TIME.line(line).start;
+
+  // Kit: small pieces whose look depends only on the time. Each adds itself to a scene
+  // and returns update(t). Restyle them, and add your own the same way.
+  const kit = {
+    // Heading that rises in, with an optional subline.
+    title(node, text, sub, at = 0) {
+      const head = el('h1', '', text), line = sub ? el('p', '', sub) : null;
+      node.append(head, ...(line ? [line] : []));
+      return t => {
+        const k = ease((t - at) / 0.5);
+        head.style.opacity = k;
+        head.style.transform = `translateY(${(1 - k) * 4}vh)`;
+        if (line) line.style.opacity = ease((t - at - 0.4) / 0.6);
+      };
+    },
+    // A box that fills with dots between two times.
+    fill(node, count, from, to) {
+      const box = el('div', 'fill');
+      const dots = Array.from({length: count}, () => box.appendChild(el('i')));
+      node.append(box);
+      return t => dots.forEach((dot, index) => {
+        const k = ease((t - from - (to - from) * index / count) / 0.25);
+        dot.style.opacity = 0.12 + 0.88 * k;
+        dot.style.transform = `scale(${0.6 + 0.4 * k})`;
+      });
+    },
+    // Numbered points, each appearing at its own time: [{text, at}].
+    steps(node, items) {
+      const list = el('ol', 'steps');
+      const rows = items.map((item, index) => {
+        const row = el('li');
+        row.append(el('b', '', String(index + 1).padStart(2, '0')), el('span', '', item.text));
+        list.append(row);
+        return row;
+      });
+      node.append(list);
+      return t => rows.forEach((row, index) => {
+        const k = ease((t - items[index].at) / 0.45);
+        row.style.opacity = k;
+        row.style.transform = `translateX(${(1 - k) * -3}vw)`;
+      });
+    },
+    // A chain of boxes; each arrow draws toward the next box as it appears: [{text, at}].
+    flow(node, items) {
+      const row = el('div', 'flow');
+      const parts = items.map((item, index) => {
+        const arrow = index ? el('div', 'arrow') : null;
+        const box = el('div', 'box', item.text);
+        if (arrow) row.append(arrow);
+        row.append(box);
+        return {arrow, box, at: item.at};
+      });
+      node.append(row);
+      return t => parts.forEach(({arrow, box, at}) => {
+        if (arrow) arrow.style.transform = `scaleX(${ease((t - at + 0.4) / 0.4)})`;
+        const k = ease((t - at) / 0.4);
+        box.style.opacity = k;
+        box.style.transform = `scale(${0.85 + 0.15 * k})`;
+      });
+    },
+    // A highlighted takeaway that pops in.
+    callout(node, text, at) {
+      const box = el('div', 'callout', text);
+      node.append(box);
+      return t => {
+        const k = ease((t - at) / 0.35);
+        box.style.opacity = k;
+        box.style.transform = `scale(${0.9 + 0.1 * k})`;
+      };
+    },
+  };
+
+  const all = (...parts) => t => parts.forEach(update => update(t));
+  // One builder for each scene: (node, scene, planned) => update(t). Replace these with
+  // your own. A scene without one shows a title, which is not a finished scene.
+  const SCENES = {
+    problem: (node, scene) => all(
+      kit.title(node, 'One server, too many visitors', null, 0),
+      kit.fill(node, 80, 0.4, cue('problem-1', 'can serve')),
+    ),
+    idea: (node, scene) => all(kit.title(node, 'Share the work', null, scene.start), kit.flow(node, [
+      {text: 'Visitors', at: scene.start + 0.3},
+      {text: 'Load balancer', at: cue('idea-1', 'load balancer')},
+      {text: 'Servers ×3', at: cue('idea-1', 'several servers')},
+    ])),
+    recap: node => all(
+      kit.steps(node, [
+        {text: 'Spreads the load', at: cue('recap-1', 'spreads')},
+        {text: 'Routes around failures', at: cue('recap-1', 'routes')},
+        {text: 'Adds capacity without downtime', at: cue('recap-1', 'lets you add')},
+      ]),
+      kit.callout(node, 'Now you can sketch one', cue('recap-1', 'without downtime')),
+    ),
+  };
+  const fallback = (node, scene, planned) => kit.title(node, scene.title, planned.purpose, scene.start);
+
+  const stage = document.getElementById('stage');
+  const planned = Object.fromEntries((MOTION.plan.scenes || []).map(s => [s.id, s]));
+  const nodes = MOTION.timeline.scenes.map(scene => {
+    const node = el('section', 'scene');
+    const plan = planned[scene.id] || {};
+    const update = (SCENES[scene.id] || fallback)(node, scene, plan);
+    for (const source of plan.images || []) {
+      const image = new Image();
+      image.src = source;
+      node.append(image);
+    }
+    const clips = (plan.clips || []).map(clip => {
+      const video = el('video');
+      video.src = clip.file;
+      video.muted = true;
+      video.playsInline = true;
+      video.style.visibility = 'hidden';
+      node.append(video);
+      return {clip, video};
+    });
+    stage.append(node);
+    return {scene, node, update, clips};
+  });
+  const speakers = (MOTION.plan.speakers || []).map(speaker => {
+    const node = el('div', 'speaker', speaker.name || speaker.id);
+    if (MOTION.plan.format === 'duo') document.getElementById('speakers').append(node);
+    return {speaker, node};
+  });
+  window.sceneReady = Promise.all([
+    document.fonts.ready,
+    ...[...document.images].map(image => image.decode()),
+    ...nodes.flatMap(({clips}) => clips.map(({clip, video}) => window.MOTION_VIDEO.load(video, clip))),
+  ]);
+  // Draws the picture at a time. It depends on nothing else.
+  window.renderFrame = async seconds => {
+    await window.sceneReady;
+    const t = Math.max(0, Math.min(MOTION.timeline.seconds, seconds));
+    for (const {scene, node, update, clips} of nodes) {
+      const fadeIn = ease((t - scene.start) / 0.5);
+      const fadeOut = 1 - ease((t - (scene.end - 0.4)) / 0.4);
+      const visible = t >= scene.start && t < scene.end ? Math.min(fadeIn, fadeOut) : 0;
+      node.style.opacity = visible;
+      if (visible) update(t);
+      for (const {clip, video} of clips) {
+        const local = t - scene.start - (clip.start || 0);
+        const active = t >= scene.start && t < scene.end && local >= 0 && local < clip.duration;
+        video.style.visibility = active ? 'visible' : 'hidden';
+        if (active) await window.MOTION_VIDEO.seek(video, (clip.in || 0) + local * (clip.rate || 1));
+      }
+    }
+    const active = MOTION.timeline.scenes.flatMap(s => s.lines).find(l => t >= l.start && t < l.end);
+    for (const {speaker, node} of speakers) node.classList.toggle('on', !!active && active.speaker === speaker.id);
+    document.getElementById('progress').style.width = (100 * t / MOTION.timeline.seconds) + '%';
+  };
+  if (!window.MOTION) window.renderFrame(0);
+</script>
+</html>

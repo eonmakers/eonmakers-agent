@@ -83,6 +83,27 @@ pub fn run(command: Command) -> Result<()> {
     Ok(())
 }
 
+// ---------------------------------------------------------------- paths
+
+/// The full path, with links followed.
+pub fn real(path: &Path) -> Result<PathBuf> {
+    let path = match (path.strip_prefix("~"), env::home_dir()) {
+        (Ok(rest), Some(home)) => home.join(rest),
+        _ => path.to_path_buf(),
+    };
+    let full = fs::canonicalize(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // Windows gives \\?\C:\..., which other programs do not all accept.
+    Ok(match full.to_str().and_then(|s| s.strip_prefix(r"\\?\")).filter(|s| s.as_bytes().get(1) == Some(&b':')) {
+        Some(plain) => PathBuf::from(plain),
+        None => full,
+    })
+}
+
+/// A path as text, to pass to another process.
+pub fn text(path: &Path) -> Result<&str> {
+    path.to_str().ok_or_else(|| format!("{}: this name cannot be used", path.display()))
+}
+
 // ---------------------------------------------------------------- one page for each tool
 
 /// A running page, as recorded for later commands.
@@ -234,9 +255,28 @@ fn detach(process: &mut Process) {
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     process.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+    keep_output();
 }
+/// Windows gives a new program every open handle that may be passed on. A page would then hold the output of this
+/// command open, and an agent that reads it would wait until the page stops.
+#[cfg(windows)]
+fn keep_output() {
+    use std::os::windows::io::{AsRawHandle, RawHandle};
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetHandleInformation(handle: RawHandle, mask: u32, flags: u32) -> i32;
+    }
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    for handle in [std::io::stdin().as_raw_handle(), std::io::stdout().as_raw_handle(), std::io::stderr().as_raw_handle()] {
+        // SAFETY: these are this program's own handles, which stay open. A missing one is refused without harm.
+        unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) };
+    }
+}
+#[cfg(not(windows))]
+fn keep_output() {}
 
 fn open_browser(url: &str) {
+    keep_output();
     let mut process = if cfg!(windows) {
         let mut p = Process::new("rundll32");
         p.arg("url.dll,FileProtocolHandler");
@@ -267,6 +307,8 @@ pub enum Reply {
     Json(u16, Value),
     Bytes(&'static str, Arc<Vec<u8>>),
     File(&'static str, PathBuf),
+    /// A file of someone's page, as EonMakers serves it: no cookies, and nothing outside the addresses that start like this.
+    Sealed(&'static str, PathBuf, String),
     Missing,
 }
 
@@ -307,6 +349,14 @@ impl Options {
         }
         Ok(())
     }
+}
+
+/// Serve a page for as long as this process runs, for its own use. Returns its address.
+pub fn quietly(tool: impl Tool) -> Result<String> {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    thread::spawn(move || listen(listener, "127.0.0.1", "", Arc::new(tool)));
+    Ok(url("127.0.0.1", port))
 }
 
 struct Server<T> {
@@ -405,7 +455,12 @@ impl<T: Tool> Server<T> {
             Reply::Json(status, value) => send(&mut stream, quiet, status, "application/json", &[], value.to_string().as_bytes()),
             Reply::Bytes(kind, bytes) => send(&mut stream, quiet, 200, kind, &[], &bytes),
             Reply::Missing => send(&mut stream, quiet, 404, "text/plain", &[], b"not found"),
-            Reply::File(kind, path) => send_file(&mut stream, quiet, kind, &path, request.range.as_deref()),
+            Reply::File(kind, path) => send_file(&mut stream, quiet, kind, &path, request.range.as_deref(), None),
+            Reply::Sealed(kind, path, here) => {
+                let host = headers.get("host").map(String::as_str).unwrap_or_default();
+                let rule = format!("sandbox allow-scripts allow-pointer-lock; default-src http://{host}{here} blob: data: 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; form-action 'none'; frame-src 'none'");
+                send_file(&mut stream, quiet, kind, &path, request.range.as_deref(), Some(rule))
+            }
         }
     }
 
@@ -424,7 +479,9 @@ impl<T: Tool> Server<T> {
 }
 
 fn send_head(stream: &mut TcpStream, status: u16, kind: &str, length: u64, extra: &[(&str, String)]) -> std::io::Result<()> {
-    let mut head = format!("HTTP/1.1 {status} \r\nContent-Type: {kind}\r\nContent-Length: {length}\r\nCache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin\r\nX-Frame-Options: DENY\r\nConnection: close\r\n");
+    let mut head = format!("HTTP/1.1 {status} \r\nContent-Type: {kind}\r\nContent-Length: {length}\r\nCache-Control: no-store\r\nX-Frame-Options: SAMEORIGIN\r\nConnection: close\r\n");
+    // A sealed page has no address of its own, so it may read its own files only as another site would.
+    head += if extra.iter().any(|(name, _)| *name == "Content-Security-Policy") { "Access-Control-Allow-Origin: *\r\n" } else { "Cross-Origin-Resource-Policy: same-origin\r\n" };
     for (name, value) in extra {
         head += &format!("{name}: {value}\r\n");
     }
@@ -437,7 +494,7 @@ fn send(stream: &mut TcpStream, quiet: bool, status: u16, kind: &str, extra: &[(
 }
 
 /// A file, or the part of it that the player asked for.
-fn send_file(stream: &mut TcpStream, quiet: bool, kind: &str, path: &Path, range: Option<&str>) -> std::io::Result<()> {
+fn send_file(stream: &mut TcpStream, quiet: bool, kind: &str, path: &Path, range: Option<&str>, sealed: Option<String>) -> std::io::Result<()> {
     let Ok(mut file) = File::open(path) else { return send(stream, quiet, 404, "text/plain", &[], b"not found") };
     let size = file.metadata()?.len();
     let part = range.and_then(|r| r.strip_prefix("bytes=")?.split(',').next()?.split_once('-')).and_then(|(from, to)| match (from.trim().parse::<u64>(), to.trim().parse::<u64>()) {
@@ -446,10 +503,11 @@ fn send_file(stream: &mut TcpStream, quiet: bool, kind: &str, path: &Path, range
         (_, Ok(last)) if from.trim().is_empty() => Some((size.saturating_sub(last), u64::MAX)),
         _ => None,
     });
-    let accept = ("Accept-Ranges", "bytes".to_string());
+    let mut extra = vec![("Accept-Ranges", "bytes".to_string())];
+    extra.extend(sealed.map(|rule| ("Content-Security-Policy", rule)));
     let (from, length) = match part {
         None => {
-            send_head(stream, 200, kind, size, &[accept])?;
+            send_head(stream, 200, kind, size, &extra)?;
             (0, size)
         }
         Some((from, to)) => {
@@ -457,7 +515,8 @@ fn send_file(stream: &mut TcpStream, quiet: bool, kind: &str, path: &Path, range
             if from > to || from >= size {
                 return send(stream, quiet, 416, "text/plain", &[("Content-Range", format!("bytes */{size}"))], b"");
             }
-            send_head(stream, 206, kind, to - from + 1, &[accept, ("Content-Range", format!("bytes {from}-{to}/{size}"))])?;
+            extra.push(("Content-Range", format!("bytes {from}-{to}/{size}")));
+            send_head(stream, 206, kind, to - from + 1, &extra)?;
             (from, to - from + 1)
         }
     };

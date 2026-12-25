@@ -1,10 +1,11 @@
 //! One request and its result. Each has a record beside its output, `NAME.job.json`, saved before the
 //! request is sent. Running the same command again continues from the record, so nothing is made twice.
-use crate::Result;
+use crate::{Result, config};
 use crate::api::{Api, Failure, random_hex, text};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use std::cell::OnceCell;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -34,7 +35,7 @@ pub struct Job {
 /// A local file as an input value.
 pub fn file_input(path: &Path) -> Result<Value> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(serde_json::json!({ "file": path, "sha256": sha256(&bytes) }))
+    Ok(json!({ "file": path, "sha256": sha256(&bytes) }))
 }
 
 pub fn sha256(bytes: &[u8]) -> String {
@@ -90,16 +91,80 @@ fn taken(record: &Path) -> Option<PathBuf> {
     ["mp4", "flac", "mp3", "wav", "png", "jpg", "webp"].iter().map(|e| record.with_file_name(format!("{stem}.{e}"))).find(|p| p.exists())
 }
 
-/// The same request, wherever its files are now.
+/// An input value with each file as its hash.
+fn plain(value: &Value) -> Value {
+    match value {
+        Value::Object(file) => file["sha256"].clone(),
+        Value::Array(list) => list.iter().map(plain).collect(),
+        other => other.clone(),
+    }
+}
+/// The same value, wherever its files are now.
+pub fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
+    a.map(plain) == b.map(plain)
+}
 fn same_input(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
-    fn plain(value: &Value) -> Value {
-        match value {
-            Value::Object(file) => file["sha256"].clone(),
-            Value::Array(list) => list.iter().map(plain).collect(),
-            other => other.clone(),
+    a.len() == b.len() && a.iter().all(|(k, v)| same(Some(v), b.get(k)))
+}
+
+/// A short name for a request, the same whenever it is the same.
+pub fn name(model: &str, input: &Map<String, Value>) -> String {
+    let plain: Vec<_> = input.iter().map(|(k, v)| json!([k, plain(v)])).collect();
+    sha256(json!([model, plain]).to_string().as_bytes())[..12].to_string()
+}
+
+/// Something to make, kept under a name that is the same whenever the request is the same.
+pub struct Request {
+    pub model: &'static str,
+    pub input: Map<String, Value>,
+    pub out: PathBuf,
+}
+/// Makes things once and keeps them in a folder, usually `made` beside a plan.
+pub struct Maker {
+    pub made: PathBuf,
+    api: OnceCell<Api>,
+}
+impl Maker {
+    pub fn new(made: PathBuf) -> Self {
+        Maker { made, api: OnceCell::new() }
+    }
+    pub fn api(&self) -> Result<&Api> {
+        if self.api.get().is_none() {
+            let _ = self.api.set(Api::new(config::service()?));
+        }
+        self.api.get().ok_or_else(|| "the media service is not set up".into())
+    }
+    pub fn request(&self, model: &'static str, folder: &str, id: &str, input: Value) -> Result<Request> {
+        let Value::Object(input) = input else { return Err("a request needs named values".into()) };
+        let out = self.made.join(folder).join(format!("{id}-{}", name(model, &input)));
+        Ok(Request { model, input, out })
+    }
+    /// Ask for something, without waiting. What is here already is not asked for.
+    pub fn ask(&self, r: &Request) -> Result<()> {
+        if made(&r.out).is_none() {
+            start(self.api()?, r.model, r.input.clone(), &r.out, lost(&r.out))?;
+        }
+        Ok(())
+    }
+    pub fn get(&self, r: &Request, limit: Duration) -> Result<PathBuf> {
+        match made(&r.out) {
+            Some(file) => Ok(file),
+            None => {
+                self.ask(r)?;
+                fetch(self.api()?, &record_path(&r.out)?, limit, false)
+            }
         }
     }
-    a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| plain(v) == plain(w)))
+}
+
+/// The result of a request that is finished and still here.
+pub fn made(out: &Path) -> Option<PathBuf> {
+    let path = record_path(out).ok()?;
+    Some(path.with_file_name(load(&path).ok()?.output?)).filter(|p| p.is_file())
+}
+/// Whether a request ended without a result, or its result has been deleted.
+pub fn lost(out: &Path) -> bool {
+    record_path(out).and_then(|p| load(&p)).is_ok_and(|job| job.ended.is_some() || (job.output.is_some() && made(out).is_none()))
 }
 
 fn send(api: &Api, path: &Path, job: &mut Job) -> Result<()> {
@@ -184,7 +249,8 @@ fn end(path: &Path, job: &mut Job, reason: &str) -> Result<()> {
 }
 
 /// Wait for the result and save it beside the record. Time in the queue does not count against `limit`.
-pub fn fetch(api: &Api, path: &Path, limit: Duration) -> Result<PathBuf> {
+/// `tell` says how it is going from the start. Otherwise it is said only after a minute.
+pub fn fetch(api: &Api, path: &Path, limit: Duration, tell: bool) -> Result<PathBuf> {
     let mut job = load(path)?;
     let folder = path.parent().unwrap_or(Path::new(""));
     if let Some(output) = &job.output {
@@ -195,7 +261,8 @@ pub fn fetch(api: &Api, path: &Path, limit: Duration) -> Result<PathBuf> {
         return Err(format!("the request ended without a result: {reason}"));
     }
     let address = request(path, &job)?;
-    let (mut started, mut shown, mut pause) = (Instant::now(), String::new(), 1);
+    let begun = Instant::now();
+    let (mut started, mut shown, mut pause) = (begun, String::new(), 1);
     loop {
         let state = api.get(&format!("{address}/status"))?;
         if let Some(error) = state["error"].as_str() {
@@ -206,7 +273,7 @@ pub fn fetch(api: &Api, path: &Path, limit: Duration) -> Result<PathBuf> {
             break;
         }
         let now = describe(&state);
-        if now != shown {
+        if now != shown && (tell || begun.elapsed() > Duration::from_secs(60)) {
             eprintln!("{}: {now}", path.display());
             shown = now;
         }

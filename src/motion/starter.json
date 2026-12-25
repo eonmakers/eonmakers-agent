@@ -1,0 +1,104 @@
+{
+ "title": "What a load balancer does",
+ "language": "EN",
+ "width": 1920,
+ "height": 1080,
+ "speakers": [
+  {
+   "id": "host",
+   "name": "Ava",
+   "voice": "voice.wav",
+   "voice_text": "The exact words of voice.wav."
+  }
+ ],
+ "music": {
+  "style": "lofi",
+  "mood": "calm",
+  "tempo": 84,
+  "key": "C"
+ },
+ "scenes": [
+  {
+   "id": "problem",
+   "title": "One server, too many visitors",
+   "purpose": "Show one server filling up as requests arrive.",
+   "lines": [
+    {
+     "id": "problem-1",
+     "speaker": "host",
+     "text": "What happens when one server gets more visitors than it can serve?"
+    }
+   ],
+   "sfx": [
+    {
+     "sound": "riser",
+     "line": "problem-1",
+     "phrase": "more visitors"
+    },
+    {
+     "sound": "thud",
+     "line": "problem-1",
+     "phrase": "can serve"
+    }
+   ]
+  },
+  {
+   "id": "idea",
+   "title": "Share the work",
+   "purpose": "Requests fan out across three servers.",
+   "lines": [
+    {
+     "id": "idea-1",
+     "speaker": "host",
+     "text": "A load balancer stands in front and shares the requests between several servers."
+    }
+   ],
+   "sfx": [
+    {
+     "sound": "whoosh",
+     "at": 0
+    },
+    {
+     "sound": "pop",
+     "line": "idea-1",
+     "phrase": "load balancer"
+    },
+    {
+     "sound": "tick",
+     "line": "idea-1",
+     "phrase": "several servers",
+     "gain_db": -4
+    }
+   ]
+  },
+  {
+   "id": "recap",
+   "title": "What to remember",
+   "purpose": "Three short points appear one by one.",
+   "lines": [
+    {
+     "id": "recap-1",
+     "speaker": "host",
+     "text": "It spreads the load, routes around a failed server, and lets you add capacity without downtime."
+    }
+   ],
+   "sfx": [
+    {
+     "sound": "click",
+     "line": "recap-1",
+     "phrase": "spreads"
+    },
+    {
+     "sound": "click",
+     "line": "recap-1",
+     "phrase": "routes"
+    },
+    {
+     "sound": "chime",
+     "line": "recap-1",
+     "phrase": "without downtime"
+    }
+   ]
+  }
+ ]
+}
