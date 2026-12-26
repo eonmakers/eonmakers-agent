@@ -94,7 +94,7 @@ fn taken(record: &Path) -> Option<PathBuf> {
 /// An input value with each file as its hash.
 fn plain(value: &Value) -> Value {
     match value {
-        Value::Object(file) => file["sha256"].clone(),
+        Value::Object(file) if file.contains_key("sha256") && file.contains_key("file") => file["sha256"].clone(),
         Value::Array(list) => list.iter().map(plain).collect(),
         other => other.clone(),
     }
@@ -170,7 +170,7 @@ pub fn lost(out: &Path) -> bool {
 fn send(api: &Api, path: &Path, job: &mut Job) -> Result<()> {
     fn uploaded(api: &Api, value: &Value) -> Result<Value> {
         Ok(match value {
-            Value::Object(file) => {
+            Value::Object(file) if file.contains_key("sha256") && file.contains_key("file") => {
                 let from = PathBuf::from(file["file"].as_str().unwrap_or_default());
                 let bytes = fs::read(&from).map_err(|e| format!("{}: {e}", from.display()))?;
                 if file["sha256"] != sha256(&bytes).as_str() {
@@ -182,7 +182,7 @@ fn send(api: &Api, path: &Path, job: &mut Job) -> Result<()> {
             other => other.clone(),
         })
     }
-    let body: Map<_, _> = job.input.iter().map(|(k, v)| Ok((k.clone(), uploaded(api, v)?))).collect::<Result<_>>()?;
+    let body: Map<_, _> = job.input.iter().map(|(k, v)| Ok((k.clone(), if job.model=="motion/render" {v.clone()} else {uploaded(api, v)?}))).collect::<Result<_>>()?;
     let before = fs::read(path).ok();
     save(path, job)?;
     let answer = api.submit(&job.model, &Value::Object(body), &job.key).map_err(|failure| {

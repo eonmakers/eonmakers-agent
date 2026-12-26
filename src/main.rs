@@ -1,5 +1,6 @@
 //! `eon`: tools and guides for making educational films, games and labs with an AI agent.
 mod api;
+mod builder;
 mod art;
 mod browser;
 mod character;
@@ -79,6 +80,8 @@ enum Command {
 
 fn main() -> ExitCode {
     let outcome = match Cli::parse().command {
+        Command::Motion(_) | Command::Cut(_) | Command::Setup(_) | Command::Skills(_) | Command::Work(_) | Command::Web(_) | Command::Model(model::Command::Run { .. })
+            if std::env::var_os("NTENSE_BUILDER_SOCKET").is_some() => Err("Unavailable in the cloud. Use media motion, media build or the builder helper.".into()),
         Command::Guide { topic } => guide::run(topic.as_deref()),
         Command::Media(command) => media::run(command),
         Command::Film(command) => film::run(command),

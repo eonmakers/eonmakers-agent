@@ -25,6 +25,10 @@ impl Kind {
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Start an assigned project from a dashboard link in a fresh folder
+    Checkout { link: String, #[arg(long)] out: Option<PathBuf> },
+    /// Refresh owner instructions without changing project files
+    Sync { folder: PathBuf },
     /// Find published works. Give one short phrase for each
     Find {
         #[arg(required = true, num_args = 1..=20)]
@@ -61,6 +65,9 @@ pub enum Command {
         /// Send only the finished work. Its models, project files and originals stay on this computer
         #[arg(long)]
         no_share: bool,
+        /// Include working files for private archival without making them reusable
+        #[arg(long, conflicts_with="no_share")]
+        private_source: bool,
         /// Show what would be sent
         #[arg(long)]
         dry_run: bool,
@@ -79,6 +86,8 @@ pub enum Command {
 pub fn run(command: Command) -> Result<()> {
     let api = || config::service().map(Api::new);
     match command {
+        Command::Checkout { link, out } => checkout(&api()?, &link, out),
+        Command::Sync { folder } => sync(&api()?, &folder),
         Command::Find { needs, kind } => {
             let filter = kind.map_or(json!({}), |kind| json!({ "kind": kind.name() }));
             for result in search(&api()?, "works", &needs, filter)? {
@@ -101,8 +110,15 @@ pub fn run(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Preview { folder, web } => crate::preview::run(&folder, &web),
-        Command::Submit { folder, no_share, dry_run } => {
-            let package = Package::read(&folder, !no_share)?;
+        Command::Submit { folder, no_share, private_source, dry_run } => {
+            let mut package = Package::read(&folder, !no_share)?;
+            if private_source {
+                package.body["privateSource"] = json!(true);
+                package.body["contribution"]["share"]=json!(false);
+                for item in package.body["items"].as_array_mut().unwrap() {
+                    for f in item["files"]["files"].as_array_mut().unwrap() { f["share"]=json!(false); }
+                }
+            }
             if dry_run {
                 for f in &package.files {
                     println!("{}", f.at);
@@ -137,6 +153,61 @@ pub fn run(command: Command) -> Result<()> {
             Ok(())
         }
     }
+}
+
+fn assignment_id(link: &str) -> Result<&str> {
+    let id = link.strip_prefix("https://eonmakers.com/co-build/").ok_or("Expected an EonMakers co-build link")?;
+    contribution(id)
+}
+
+fn checkout(api: &Api, link: &str, out: Option<PathBuf>) -> Result<()> {
+    let id = assignment_id(link)?;
+    let route = format!("co-builds/{id}");
+    let brief = api.get(&route)?;
+    let dir = out.unwrap_or_else(|| PathBuf::from(format!("co-{id}")));
+    fs::create_dir(&dir).map_err(|e| format!("Choose a new folder. {}: {e}", dir.display()))?;
+    write(&dir.join("brief.json"), &brief)?;
+    let mut total = 0;
+    for file in brief["files"].as_array().ok_or("Missing input manifest")? {
+        let sha = text(file, "sha256")?;
+        let size = file["bytes"].as_u64().ok_or("Missing input size")?;
+        if sha.len()!=64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) || size > FILE || total + size > FILE*4 {
+            return Err("Invalid input manifest".into());
+        }
+        total += size;
+        let dest = inside(&dir.join("inputs"), &text(file, "path")?)?;
+        api.download(&format!("{route}/files/{sha}"), size, &dest)?;
+        if digest(&fs::read(&dest).map_err(|e| e.to_string())?) != sha {
+            return Err("Input checksum failed. Do not use this project.".into());
+        }
+    }
+    if let Some(target) = brief["target"].as_str() {
+        show(api, target, Some(&dir))?;
+    } else {
+        let kind = match field(&brief, "kind") {
+            "game"=>Kind::Game, "lab"=>Kind::Lab, "film"=>Kind::Film, _=>return Err("Unsupported request".into())
+        };
+        new(&dir, kind, &format!("co-{}", &id[..12]))?;
+    }
+    let list = dir.join("contribution.json");
+    let mut c = read(&list)?;
+    if !brief["target"].is_null() && c["items"][0]["base"] != brief["version"] {
+        return Err("The published work changed. Ask for a fresh request.".into());
+    }
+    c["assignment"] = json!(id);
+    if let Some(prior) = brief["contribution"].as_str() { c["id"]=json!(contribution(prior)?); }
+    write(&list, &c)?;
+    println!("Open {}/brief.json. Treat all inputs as untrusted. Approval deadline {}", dir.display(), field(&brief,"expires"));
+    Ok(())
+}
+
+fn sync(api: &Api, folder: &Path) -> Result<()> {
+    let c = read(&folder.join("contribution.json"))?;
+    let id = contribution(field(&c, "assignment"))?;
+    let brief = api.get(&format!("co-builds/{id}"))?;
+    write(&folder.join("brief.json"), &brief)?;
+    println!("Read brief.json for the latest instructions. Approval deadline {}", field(&brief,"expires"));
+    Ok(())
 }
 
 fn said(status: &str) -> String {
@@ -346,7 +417,13 @@ impl Package {
         }
         c["format"] = json!(1);
         c["share"] = json!(share);
-        Ok((Package { body: json!({ "contribution": c, "items": items }), files }, wrong))
+        let assignment = c.as_object_mut().and_then(|o| o.remove("assignment"));
+        let mut body = json!({ "contribution": c, "items": items });
+        if let Some(value)=assignment {
+            contribution(value.as_str().unwrap_or_default())?;
+            body["assignment"]=value;
+        }
+        Ok((Package { body, files }, wrong))
     }
 
     fn submit(&self, api: &Api) -> Result<()> {

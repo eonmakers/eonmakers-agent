@@ -25,3 +25,5 @@ eon media fetch shots/shot-03 shots/shot-04
 ## Before you call it done
 
 A saved file is a take, not an approved result. Look at frames from the video and check people, framing, motion and any writing. Compare the spoken words with the script. Listen when you can. Say plainly what you did not check.
+
+For private motion renders and Blender builds, read `eon guide remote`.

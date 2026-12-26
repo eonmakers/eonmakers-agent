@@ -98,6 +98,10 @@ pub enum Command {
         #[command(flatten)]
         run: Run,
     },
+    /// Render a motion scene file using the media service
+    Motion { scene: PathBuf, #[command(flatten)] run: Run },
+    /// Build a packed Blender scene from a reviewed shot and timing JSON
+    Build { request: PathBuf, #[arg(long)] key: String },
     /// Use any model by name. `eon media models MODEL` lists its inputs
     Run {
         path: String,
@@ -309,6 +313,17 @@ pub fn run(command: Command) -> Result<()> {
                 .set("duration", duration);
             make("ntense/sound", input, run)
         }
+        Command::Motion { scene, run } => {
+            let data = std::fs::read(scene).map_err(|e|e.to_string())?;
+            let input: Map<String, Value> = serde_json::from_slice(&data).map_err(|e|e.to_string())?;
+            if run.seed.is_some() || run.model.is_some() {return Err("Motion takes a scene and output options only".into());}
+            make("motion/render",Input(input),run)
+        }
+        Command::Build { request, key } => {
+            let input: Value=serde_json::from_slice(&std::fs::read(request).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+            println!("{}",api()?.build_scene(&input,&key)?);
+            Ok(())
+        }
         Command::Run { path, set, file, run } => {
             let described = api()?.get(&format!("models/{}", path.splitn(3, '/').take(2).collect::<Vec<_>>().join("/")))?;
             make(&path, typed(&path, &described, &set, &file)?, run)
@@ -416,6 +431,7 @@ fn typed(path: &str, model: &Value, set: &[String], files: &[String]) -> Result<
         let (name, value) = split(pair)?;
         let typed: Value = match fields[&name]["type"].as_str() {
             Some("string") if fields[&name]["format"] != "uri" => value.into(),
+            Some("string") if name=="scene_url" && fields[&name]["media"]=="blend" && value.starts_with("https://api.eonmakers.com/v1/files/") => value.into(),
             Some("integer" | "number" | "boolean") => serde_json::from_str(&value).map_err(|_| format!("{name}: {value} is not a number"))?,
             _ => return Err(format!("{name} is a file. Use --file {name}=path")),
         };

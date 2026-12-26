@@ -15,6 +15,9 @@ pub struct Service {
 /// The address and the key are read as a pair, from the environment or from one `.env` file.
 /// Mixing the two would let a `.env` in someone else's project send your key to their address.
 pub fn service() -> Result<Service> {
+    if env::var_os("NTENSE_BUILDER_SOCKET").is_some() {
+        return Ok(Service {base:"https://api.eonmakers.com/v1".into(),key:String::new()});
+    }
     let found = |name: &str| env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let (url, key, place) = match (found(URL), found(KEY)) {
         (None, None) => from_dotenv(&env::current_dir().map_err(|e| e.to_string())?)?,

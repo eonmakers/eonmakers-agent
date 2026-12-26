@@ -53,7 +53,7 @@ fn a_published_work_is_saved_ready_to_change() {
     place.with(&service, &["work", "show", "event/gold", "--out", "better"]).good();
     let item = "better/items/event/gold";
     assert_eq!((place.read(&format!("{item}/project/plan.md")), place.read(&format!("{item}/media/gold/thumb.webp"))), ("new".into(), "cover".into()), "the newest file of a name");
-    assert!(service.all("GET", "/open/")[0].headers.get("authorization").is_none(), "the key goes only to the service");
+    assert!(!service.all("GET", "/open/")[0].headers.contains_key("authorization"), "the key goes only to the service");
     let list: Value = serde_json::from_str(&place.read("better/contribution.json")).unwrap();
     assert_eq!(list["items"], json!([{ "item": "event/gold", "change": "update", "base": 3 }]));
     place.with(&service, &["work", "show", "event/gold", "--out", "better"]).bad("already there");
@@ -178,6 +178,17 @@ fn a_folder_is_checked_and_sent() {
     let id = body["contribution"]["id"].as_str().unwrap();
     assert_eq!(service.count("POST", &format!("/contributions/{id}/submit")), 1);
     assert!(place.read("tides/contribution.json").contains(id), "the id stays for the next try");
+    let mut c: Value = serde_json::from_str(&place.read("tides/contribution.json")).unwrap();
+    c["assignment"]=json!("12345678-aaaa-4bbb-8000-123456789abc");
+    place.write("tides/contribution.json", c.to_string());
+    place.with(&service, &["work","submit","tides","--private-source"]).good();
+    let sent=lists.lock().unwrap().clone();
+    assert_eq!(sent["assignment"],c["assignment"]);
+    assert!(sent["contribution"]["assignment"].is_null());
+    assert_eq!(sent["privateSource"],true);
+    let files=sent["items"][0]["files"]["files"].as_array().unwrap();
+    assert_eq!(files.len(),4);
+    assert!(files.iter().all(|file|file["share"]==false));
 }
 
 #[test]
@@ -220,4 +231,24 @@ fn the_answer_of_a_review_and_the_reasons_of_a_refusal() {
     place.with(&service, &["work", "withdraw", id]).good();
     place.write("idea.md", "short");
     place.with(&service, &["work", "draft", "--text-file", "idea.md"]).bad("draft: needs more words");
+}
+
+#[test]
+fn checkout_requires_a_bound_link_and_preserves_inputs() {
+    let (place, id) = (Place::new("assignment"), "12345678-aaaa-4bbb-8000-123456789abc");
+    let service = Service::new(move |seen, _| {
+        if seen.path==format!("/v1/co-builds/{id}") {
+            Ok(answer(200,json!({"kind":"game","prompt":"Build it","files":[{"path":"ref/readme.txt","bytes":4,"sha256":sha("data")}]})))
+        } else if seen.path==format!("/v1/co-builds/{id}/files/{}",sha("data")) {
+            Ok(Some((200,vec![],b"data".to_vec())))
+        } else { Ok(answer(404,json!({}))) }
+    });
+    let link=format!("https://eonmakers.com/co-build/{id}");
+    place.with(&service,&["work","checkout","https://example.org/foo"]).bad("Expected");
+    place.with(&service,&["work","checkout",&link,"--out","job"]).good();
+    let c:Value=serde_json::from_str(&place.read("job/contribution.json")).unwrap();
+    assert_eq!(c["assignment"],id);
+    assert_eq!(place.read("job/inputs/ref/readme.txt"),"data");
+    place.with(&service,&["work","sync","job"]).good();
+    place.with(&service,&["work","checkout",&link,"--out","job"]).bad("new folder");
 }

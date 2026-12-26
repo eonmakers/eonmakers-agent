@@ -40,7 +40,7 @@ impl Api {
             .max_redirects(0)
             .max_redirects_will_error(false)
             .timeout_connect(Some(Duration::from_secs(30)))
-            .timeout_recv_response(Some(Duration::from_secs(120)))
+            .timeout_recv_response(Some(Duration::from_secs(300)))
             .timeout_recv_body(Some(Duration::from_secs(900)))
             .user_agent(concat!("eon/", env!("CARGO_PKG_VERSION")))
             .build();
@@ -74,6 +74,10 @@ impl Api {
         self.json(Method::POST, &format!("queue/{model}"), Some(input), Some(key))
     }
 
+    pub fn build_scene(&self, input: &Value, key:&str) -> Result<Value> {
+        Ok(self.json(Method::POST, "blender/build", Some(input), Some(key))?)
+    }
+
     fn json(&self, method: Method, route: &str, body: Option<&Value>, key: Option<&str>) -> std::result::Result<Value, Failure> {
         let bytes = body.map(|b| b.to_string().into_bytes()).unwrap_or_default();
         let mut headers = vec![];
@@ -87,16 +91,20 @@ impl Api {
     }
 
     fn send(&self, method: &Method, route: &str, headers: &[(&str, &str)], body: &[u8]) -> std::result::Result<Response<Body>, Failure> {
-        let mut request = Request::builder().method(method).uri(self.address(route)).header("authorization", format!("Bearer {}", self.service.key));
-        for (name, value) in headers {
-            request = request.header(*name, *value);
-        }
-        let sent = if *method == Method::GET {
-            self.agent.run(request.body(()).map_err(|e| Failure::Final(e.to_string()))?)
+        let mut response = if let Some(socket) = std::env::var_os("NTENSE_BUILDER_SOCKET") {
+            crate::builder::send(Path::new(&socket),method,route,headers,body).map_err(Failure::Final)?
         } else {
-            self.agent.run(request.body(body).map_err(|e| Failure::Final(e.to_string()))?)
+            let mut request = Request::builder().method(method).uri(self.address(route)).header("authorization", format!("Bearer {}", self.service.key));
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            let sent = if *method == Method::GET {
+                self.agent.run(request.body(()).map_err(|e| Failure::Final(e.to_string()))?)
+            } else {
+                self.agent.run(request.body(body).map_err(|e| Failure::Final(e.to_string()))?)
+            };
+            sent.map_err(|e| Failure::Again(format!("could not reach the media service: {e}"), None))?
         };
-        let mut response = sent.map_err(|e| Failure::Again(format!("could not reach the media service: {e}"), None))?;
         let status = response.status().as_u16();
         if (200..300).contains(&status) {
             return Ok(response);
