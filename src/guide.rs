@@ -5,6 +5,7 @@ use crate::Result;
 pub const GUIDES: &[(&str, &str, &str)] = &[
     ("media", "making, following and saving media; read first", include_str!("../guides/media.md")),
     ("video", "writing a video prompt with references, speech and sound", include_str!("../guides/video.md")),
+    ("character", "build or refine a rigged 3D character", include_str!("../guides/character.md")),
     ("person", "keeping a person the same in every clip", include_str!("../guides/person.md")),
     ("screen-text", "signs, screens and other writing seen in a video", include_str!("../guides/screen-text.md")),
     ("speech", "designing a voice and keeping it for a character", include_str!("../guides/speech.md")),

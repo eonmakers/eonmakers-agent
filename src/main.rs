@@ -2,6 +2,7 @@
 mod api;
 mod art;
 mod browser;
+mod character;
 mod config;
 mod cut;
 mod ffmpeg;
@@ -52,6 +53,9 @@ enum Command {
     /// Start, play and check an interactive lab
     #[command(subcommand)]
     Lab(lab::Command),
+    /// Build or refine a rigged 3D character
+    #[command(subcommand)]
+    Character(character::Command),
     /// Build a 3D model from a short description, measured from a video or photos
     #[command(subcommand)]
     Model(model::Command),
@@ -80,6 +84,7 @@ fn main() -> ExitCode {
         Command::Film(command) => film::run(command),
         Command::Motion(command) => motion::run(command),
         Command::Lab(command) => lab::run(command),
+        Command::Character(command) => character::run(command),
         Command::Model(command) => model::run(command),
         Command::Library(command) => library::run(command),
         Command::Work(command) => work::run(command),

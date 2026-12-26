@@ -133,6 +133,18 @@ impl Api {
         text(&answer, "url")
     }
 
+    /// The character service sends a single GLB, never the operator's kit library.
+    pub fn character(&self, recipe: &Value) -> Result<Vec<u8>> {
+        let bytes = serde_json::to_vec(recipe).map_err(|e| e.to_string())?;
+        let mut response = self.send(&Method::POST, "assets/characters/builds", &[("content-type", "application/json")], &bytes)?;
+        let hash = response.headers().get("x-character-sha256").and_then(|v| v.to_str().ok()).ok_or("missing character checksum")?.to_string();
+        let data = response.body_mut().with_config().limit(64 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())?;
+        if data.len() < 20 || !data.starts_with(b"glTF\x02\0\0\0") || u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize != data.len() || crate::job::sha256(&data) != hash {
+            return Err("invalid character file or checksum mismatch".into());
+        }
+        Ok(data)
+    }
+
     /// Save a result at `to`. A partial file never appears under that name.
     pub fn download(&self, url: &str, size: u64, to: &Path) -> Result<()> {
         self.save(size, to, || self.send(&Method::GET, url, &[], &[]))

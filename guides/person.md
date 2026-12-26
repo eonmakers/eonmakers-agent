@@ -1,5 +1,7 @@
 # Keeping a person the same in every clip
 
+For a reusable 3D person, use `eon guide character`.
+
 Each clip is made afresh and remembers nothing. **Pictures say who it is. Words say what changes.**
 
 ## 1. The pictures
