@@ -336,7 +336,15 @@ pub fn run(o: Finish) -> Result<()> {
         notes.push(format!("{} captions fall in the cuts and are left out", before - cards.len()));
     }
     let shown: f64 = kept.iter().map(|(a, b)| b - a).sum();
-    let black = if o.end_line.is_some() { o.end_seconds } else { 0.0 };
+    let black_frames = if o.end_line.is_some() {
+        if !o.end_seconds.is_finite() || o.end_seconds < 0.0 {
+            return Err("--end-seconds must be a finite, non-negative duration".into());
+        }
+        (o.end_seconds * rate).round() as u64
+    } else {
+        0
+    };
+    let black = black_frames as f64 / rate;
     let whole = shown + black;
     if o.captions != Captions::None {
         save(&o.out.with_extension("srt"), srt(&cards, &fits).as_bytes())?;
@@ -348,7 +356,13 @@ pub fn run(o: Finish) -> Result<()> {
         graph += &format!("[0:v:0]trim=start_frame={:.0}:end_frame={:.0},setpts=PTS-STARTPTS[p{i}];", a * rate, b * rate);
     }
     let parts: String = (0..kept.len()).map(|i| format!("[p{i}]")).collect();
-    graph += &format!("{parts}concat=n={}:v=1:a=0,tpad=stop_mode=add:stop_duration={black}:color=black,scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1[v0]", kept.len());
+    graph += &format!("{parts}concat=n={}:v=1:a=0,scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1", kept.len());
+    // FFmpeg 7 can end a padded concat at the last real frame. Give the title
+    // its own counted video segment so the fade to the end card can start.
+    if black_frames > 0 {
+        graph += &format!("[body];color=black:s={w}x{h}:r={},trim=end_frame={black_frames},setsar=1[title];[body][title]concat=n=2:v=1:a=0", video.rate);
+    }
+    graph += "[v0]";
     let mut overlays = vec![];
     if o.captions == Captions::Burn {
         for card in &cards {
