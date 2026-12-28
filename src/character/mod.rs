@@ -96,12 +96,12 @@ fn check(recipe: &Value) -> Result<()> {
         }
     }
     for k in ["hairColor", "shirtColor"] {
-        if let Some(v) = o.get(k) {
-            if !v.as_str().is_some_and(|t| {
+        if let Some(v) = o.get(k)
+            && !v.as_str().is_some_and(|t| {
                 t.len() == 7 && t.starts_with('#') && t[1..].bytes().all(|b| b.is_ascii_hexdigit())
-            }) {
-                return Err(format!("{k} must be #rrggbb"));
-            }
+            })
+        {
+            return Err(format!("{k} must be #rrggbb"));
         }
     }
     Ok(())

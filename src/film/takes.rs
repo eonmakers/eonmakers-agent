@@ -230,15 +230,16 @@ impl<'a> Studio<'a> {
                 performance = conditioning_asset_id.as_deref().map(track).transpose()?;
             }
             AudioMode::Lines => {
-                // Ask for everything first, so that the service can work on several at once.
+                let mut first = Vec::new();
                 if let Some(music) = &plan.music {
-                    self.maker.ask(&self.score_request(music, 0)?)?;
+                    first.push(self.score_request(music, 0)?);
                 }
                 for (c, n, _, line) in self.lines() {
                     if line.recording.is_none() {
-                        self.maker.ask(&self.line(&voices, c, n, 0)?)?;
+                        first.push(self.line(&voices, c, n, 0)?);
                     }
                 }
+                job::batch::prefetch(&self.maker, &first, LIMIT)?;
                 for ((c, n, at, line), supplied) in self.lines().zip(supplied) {
                     let take = match supplied {
                         Some(take) => take,

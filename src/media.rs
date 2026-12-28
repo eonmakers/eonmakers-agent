@@ -10,6 +10,9 @@ use std::time::Duration;
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Run a resumable project and collect results in completion order
+    #[command(subcommand)]
+    Batch(job::batch::Command),
     /// Make a video clip with sound
     Video {
         #[command(flatten)]
@@ -319,6 +322,7 @@ pub fn run(command: Command) -> Result<()> {
             if run.seed.is_some() || run.model.is_some() {return Err("Motion takes a scene and output options only".into());}
             make("motion/render",Input(input),run)
         }
+        Command::Batch(command) => job::batch::run(command),
         Command::Build { request, key } => {
             let input: Value=serde_json::from_slice(&std::fs::read(request).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
             println!("{}",api()?.build_scene(&input,&key)?);
@@ -341,6 +345,7 @@ pub fn run(command: Command) -> Result<()> {
         }
         Command::Fetch { out, wait_minutes } => {
             let api = api()?;
+            if out.len() > 1 { return job::batch::collect(&api,out,wait_minutes); }
             each(out, |path| job::fetch(&api, path, Duration::from_secs(wait_minutes * 60), true).map(|file| format!("saved as {}", file.display())))
         }
         Command::Cancel { out } => {

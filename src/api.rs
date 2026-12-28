@@ -56,6 +56,10 @@ impl Api {
     pub fn get(&self, route: &str) -> Result<Value> {
         Ok(self.json(Method::GET, route, None, None)?)
     }
+    pub fn result(&self, route: &str) -> Result<Value> {
+        if std::env::var_os("NTENSE_BUILDER_SOCKET").is_some() {return self.get(route)}
+        Ok(retry(||read_json(self.send(&Method::GET,route,&[("x-ntense-checksum","sha256")],&[])?))?)
+    }
     pub fn put(&self, route: &str, body: &Value) -> Result<Value> {
         Ok(self.json(Method::PUT, route, Some(body), None)?)
     }

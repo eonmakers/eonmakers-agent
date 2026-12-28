@@ -162,7 +162,11 @@ pub fn run(plan: &Plan, path: &Path, options: &Options) -> Result<()> {
 
     // Ask for everything first, so that the service can work on several at once.
     let mut failed = vec![];
-    for (clip, request) in &asked {
+    if !options.no_wait {
+        // Existing checks below still resolve or report every individual clip.
+        let _ = job::batch::prefetch(&studio.maker, asked.iter().map(|(_,r)|*r), LIMIT);
+    }
+    for (clip, request) in asked.iter().filter(|_| options.no_wait) {
         let sent = studio.maker.ask(request);
         if options.no_wait {
             match sent.and_then(|()| job::status(studio.maker.api()?, &job::record_path(&request.out)?)) {

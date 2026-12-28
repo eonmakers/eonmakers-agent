@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+pub mod batch;
 const RECORD: &str = ".job.json";
 
 #[derive(Serialize, Deserialize)]
@@ -30,6 +31,12 @@ pub struct Job {
     /// Why there is no result, when the request ended without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     ended: Option<String>,
+    #[serde(default,skip_serializing_if = "Option::is_none")]
+    error_type: Option<String>,
+    #[serde(default,skip_serializing_if = "Option::is_none")]
+    digest: Option<String>,
+    #[serde(default,skip_serializing_if = "Option::is_none")]
+    pending_receipt: Option<(String,u64)>,
 }
 
 /// A local file as an input value.
@@ -61,7 +68,7 @@ pub fn record_path(out: &Path) -> Result<PathBuf> {
 /// Start a request, or continue the one already recorded for this output.
 pub fn start(api: &Api, model: &str, input: Map<String, Value>, out: &Path, replace: bool) -> Result<(PathBuf, Job)> {
     let path = record_path(out)?;
-    let mut job = Job { model: model.into(), input, key: format!("eon-{}", random_hex(16)?), request: None, output: None, seed: None, ended: None };
+    let mut job = Job { model: model.into(), input, key: format!("eon-{}", random_hex(16)?), request: None, output: None, seed: None, ended: None, error_type: None, digest: None, pending_receipt: None };
     if path.exists() && !replace {
         let old = load(&path)?;
         if old.model != job.model || !same_input(&old.input, &job.input) {
@@ -227,6 +234,7 @@ pub fn status(api: &Api, path: &Path) -> Result<String> {
     }
     let state = api.get(&format!("{}/status", request(path, &job)?))?;
     if let Some(error) = state["error"].as_str() {
+        job.error_type=state["error_type"].as_str().map(str::to_owned);
         return end(path, &mut job, error).map(|()| format!("ended without a result: {error}"));
     }
     Ok(describe(&state))
@@ -255,7 +263,10 @@ pub fn fetch(api: &Api, path: &Path, limit: Duration, tell: bool) -> Result<Path
     let folder = path.parent().unwrap_or(Path::new(""));
     if let Some(output) = &job.output {
         let file = folder.join(output);
-        return if file.exists() { Ok(file) } else { Err(format!("{} was saved before and is gone now", file.display())) };
+        if !file.is_file() {return Err(format!("{} was saved before and is gone now", file.display()));}
+        if let Some(expected)=&job.digest && digest_file(&file)? != *expected {return Err("saved media failed its checksum".into());}
+        receipt(api,path,&mut job)?;
+        return Ok(file);
     }
     if let Some(reason) = &job.ended {
         return Err(format!("the request ended without a result: {reason}"));
@@ -266,6 +277,7 @@ pub fn fetch(api: &Api, path: &Path, limit: Duration, tell: bool) -> Result<Path
     loop {
         let state = api.get(&format!("{address}/status"))?;
         if let Some(error) = state["error"].as_str() {
+            job.error_type=state["error_type"].as_str().map(str::to_owned);
             end(path, &mut job, error)?;
             return Err(format!("the request ended without a result: {error}"));
         }
@@ -285,20 +297,51 @@ pub fn fetch(api: &Api, path: &Path, limit: Duration, tell: bool) -> Result<Path
         sleep(Duration::from_secs(pause));
         pause = (pause + 1).min(5);
     }
-    let result = api.get(&address)?;
+    download_ready(api,path,job)
+}
+
+fn digest_file(path:&Path)->Result<String> {
+    let mut hash=Sha256::new();
+    std::io::copy(&mut fs::File::open(path).map_err(|e|e.to_string())?,&mut hash).map_err(|e|e.to_string())?;
+    Ok(format!("{:x}",hash.finalize()))
+}
+
+fn receipt(api:&Api,path:&Path,job:&mut Job)->Result<()> {
+    if let Some((url,size))=&job.pending_receipt {
+        if let Err(error)=api.received(&request(path,job)?,url,*size) {
+            eprintln!("eon: the file is saved, but the service was not told: {error}");
+        } else {
+            job.pending_receipt=None;
+            save(path,job)?;
+        }
+    }
+    Ok(())
+}
+
+fn download_ready(api:&Api,path:&Path,mut job:Job)->Result<PathBuf> {
+    let folder=path.parent().unwrap_or(Path::new(""));
+    let address=request(path,&job)?;
+    let result = api.result(&address)?;
     let file = ["video", "audio", "image"].iter().map(|k| &result[*k]).find(|v| v.is_object()).ok_or("the result holds no file")?;
     let (url, size) = (text(file, "url")?, file["file_size"].as_u64().filter(|n| *n > 0).ok_or("the result has no file size")?);
     let extension: String = text(file, "file_name")?.rsplit_once('.').map(|(_, e)| e.chars().filter(char::is_ascii_alphanumeric).collect()).unwrap_or_default();
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let output = format!("{}.{}", name.strip_suffix(RECORD).unwrap_or(&name), if extension.is_empty() { "bin" } else { &extension });
-    api.download(&url, size, &folder.join(&output))?;
+    let target=folder.join(&output);
+    let staged=target.with_extension(format!("{extension}.receiving"));
+    api.download(&url, size, &staged)?;
+    let digest=digest_file(&staged)?;
+    if let Some(want)=file["sha256"].as_str() && !digest.eq_ignore_ascii_case(want) {
+        let _=fs::remove_file(staged);
+        return Err("download checksum mismatch".into());
+    }
+    fs::rename(staged,&target).map_err(|e|e.to_string())?;
+    job.digest=Some(digest);
+    job.pending_receipt=Some((url,size));
     job.output = Some(output.clone());
     job.seed = result.get("seed").cloned();
     save(path, &job)?;
-    // The file is safe here. The service deletes its copy later if this fails.
-    if let Err(error) = api.received(&address, &url, size) {
-        eprintln!("eon: the file is saved, but the service was not told: {error}");
-    }
+    receipt(api,path,&mut job)?;
     Ok(folder.join(output))
 }
 

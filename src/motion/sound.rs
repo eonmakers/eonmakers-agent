@@ -55,10 +55,9 @@ fn record(plan: &Plan, maker: &Maker) -> Result<HashMap<String, Recorded>> {
         };
         voices.insert(s.id.as_str(), file);
     }
-    // Ask for everything first, so that the service can work on several at once.
-    for l in plan.lines().filter(|l| l.recording.is_none()) {
-        maker.ask(&line_request(plan, maker, &voices, l, 0)?)?;
-    }
+    let first = plan.lines().filter(|l| l.recording.is_none())
+        .map(|l| line_request(plan, maker, &voices, l, 0)).collect::<Result<Vec<_>>>()?;
+    crate::job::batch::prefetch(maker, &first, LIMIT)?;
     plan.lines().map(|l| {
         let (sound, problems) = match &l.recording {
             Some(file) => {
