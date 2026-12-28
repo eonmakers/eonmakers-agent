@@ -1,15 +1,17 @@
 # EonMakers AI Agent
 
-**Coming soon**
+**Public beta**
 
 *The Source Code of Civilization*
 Decode civilization. Create the future.
 
-EonMakers AI Agent will help you turn a moment in history into an educational video, a 3D game or an interactive lab that others can learn from.
+EonMakers AI Agent helps you turn a moment in history into an educational video, a 3D game or an interactive lab that others can learn from.
 
-Imagine you’re responsible for a grain store in ancient Uruk. Grain comes in, workers collect their shares and the next harvest is months away. How would you keep track of what’s left? In our first learning experience, you invent a system of your own before comparing it with the methods early scribes used.
+Imagine you’re responsible for a grain store in ancient Uruk. Grain comes in, workers collect their shares and the next harvest is months away. How would you keep track of what’s left? You could build a lab where learners invent their own system and compare it with the methods early scribes used.
 
-Our goal is to help you build experiences like this with tools you choose. You won’t need to buy tokens from EonMakers. Optional cloud services, including video, speech and music through [ntense.ai](https://ntense.ai/), may have their own charges.
+You can work locally without an EonMakers account. During preview, you need an approved account for cloud services. Generating media or downloading assets can cost credits.
+
+**Using an AI assistant?** Ask it to read [AGENTS.md](AGENTS.md) before starting your project. For example, “Help me make a one-minute film about how early scribes kept track of grain. Show me the storyboard before spending credits.”
 
 ## Install and connect
 
@@ -59,16 +61,20 @@ The Rust importer is independent. Thanks to [ccusage](https://github.com/ccusage
 
 ## Contributing
 
-Contributions are welcome. You keep ownership of what you contribute. By contributing, you grant Ntense AI Pty Ltd a **non-exclusive** licence to use, modify, distribute and commercialise it. Read the [contributing guide](CONTRIBUTING.md) before you start.
+Contributions are welcome. You keep ownership of what you contribute. By contributing, you grant Ntense AI Pty Ltd a **non-exclusive** licence to use, modify, distribute and commercialise it. Read the [contributing guide](https://github.com/eonmakers/eonmakers-agent/blob/dev/CONTRIBUTING.md) before you start.
 
 ## Licence
 
-**Non-commercial use, research and evaluation only.**
+The [licence](LICENSE) covers the source code, documentation, agent instructions and prompts. Ntense AI Pty Ltd permits non-commercial use, non-commercial research, evaluation and the sharing described below.
 
-Copyright © 2026 Ntense AI Pty Ltd. Ntense AI Pty Ltd is the licensor.
+### Your work
 
-One [licence](LICENSE) covers this whole project: the source code, documentation, agent instructions and prompts. Third-party materials keep their own terms.
+We don’t claim ownership of the work you create with the EonMakers Agent. You may post it publicly on social media, including on a monetised channel, with a link to [eonmakers.org](https://eonmakers.org/) in the post or its description. You may also submit it to [eonmakers.com](https://eonmakers.com/) under our creator terms.
 
-We don’t claim ownership of the work you create with the agent. Using the agent to create commercial work needs our permission first.
+Before using the agent for other commercial work, please get our written permission. Contact [support@ntense.ai](mailto:support@ntense.ai) for commercial use, redistribution of the agent or hosting it as a service.
 
-For commercial use or redistribution, contact [support@ntense.ai](mailto:support@ntense.ai).
+### Assets you use
+
+Assets you download from [EonMakers.com](https://eonmakers.com/) through the agent keep their original licences. You may use, modify or share each asset only as its licence allows. Include any required credits and notices. If you plan to share your work, choose assets whose licences allow that use.
+
+Copyright © 2026 Ntense AI Pty Ltd.

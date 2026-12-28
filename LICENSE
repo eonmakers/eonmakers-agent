@@ -3,7 +3,7 @@ EonMakers AI Agent Licence
 Copyright (c) 2026 Ntense AI Pty Ltd
 Licensor: Ntense AI Pty Ltd
 
-NON-COMMERCIAL USE, RESEARCH AND EVALUATION ONLY
+NON-COMMERCIAL USE, RESEARCH, EVALUATION AND LIMITED SHARING
 
 1. What this covers
 
@@ -24,13 +24,17 @@ for:
      findings.
   c. Evaluation: testing the Project to decide whether to use it
      commercially. A business may test it internally, but may not use it
-     in production or to serve customers.
+     in production or to serve customers under this evaluation right.
+  d. Sharing your work: you may use the Project to create and share
+     your own work as described in section 4, including when you earn
+     revenue from those permitted uses.
 
 3. What needs our written permission
 
-Any other use needs written permission from the Licensor. This includes
-commercial use, selling or redistributing the Project or a modified
-version of it, and offering it to others as a hosted service.
+Before using the Project for other commercial work, get written
+permission from the Licensor. You also need written permission for
+any other use outside this licence, including selling or redistributing
+the Project or a modified version, or offering it as a hosted service.
 
 You may quote short extracts with credit to the Licensor. This licence
 does not limit the rights GitHub's terms give its users to view and
@@ -39,8 +43,23 @@ fork a public repository.
 4. Your own work
 
 The Licensor does not claim ownership of work you create with the
-Project. Creating that work must still be a use allowed by section 2,
-unless you have written permission.
+Project. When sharing your work publicly on social media, include a
+link to https://eonmakers.org/ in the post or its description.
+
+Under section 2(d), you may:
+
+  a. Post your work publicly on social media, including on monetised
+     channels, with the link described above.
+  b. Submit your work to https://eonmakers.com/ under the applicable
+     creator terms.
+
+These permissions apply to your work. They do not allow you to
+redistribute the Project itself.
+
+Assets downloaded from EonMakers.com through the agent retain their
+original licences. You may use, modify or share each asset only as its
+licence allows. Give any required credits and keep any required notices.
+The permissions above do not override those terms.
 
 5. Contributions
 
