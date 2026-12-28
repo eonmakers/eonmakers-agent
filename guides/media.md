@@ -3,6 +3,7 @@
 | Need | Command | Guide |
 |---|---|---|
 | A video clip with its own sound | `eon media video` | `video` |
+| A picture, when you have no image tool | `eon media image` | `image` |
 | A spoken line | `eon media speech` | `speech` |
 | A song or score | `eon media music` | `music` |
 | A sound effect or ambience | `eon media sound` | `sound` |

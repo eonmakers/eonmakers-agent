@@ -39,7 +39,7 @@ fn every_command_in_a_guide_works() {
                         place.write(&args[i + 1], "words");
                     }
                 }
-                let making = args[0] == "media" && ["video", "speech", "music", "sound"].contains(&args[1].as_str());
+                let making = args[0] == "media" && ["video", "image", "speech", "music", "sound"].contains(&args[1].as_str());
                 let mut all: Vec<_> = args.iter().map(String::as_str).collect();
                 all.push(if making { "--dry-run" } else { "--help" });
                 place.eon(&all).good();

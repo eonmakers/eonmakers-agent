@@ -23,7 +23,7 @@ Mixing is normal. Keep libraries in the folder, note their licence, and load not
 
 ## Pixel art
 
-1. Make one picture with an image tool: "sprite sheet for a 16-bit video game, exactly four separate objects in one row, same scale, wide gaps, seen straight from the side, big chunky pixels, few flat colours, dark outlines, light from the upper left, completely flat pure green (#00FF00) background, no ground, no shadows, no text". For green things, such as trees, check the result: green objects can lose colour with the background.
+1. Make one picture with an image tool (`eon guide image`): "sprite sheet for a 16-bit video game, exactly four separate objects in one row, same scale, wide gaps, seen straight from the side, big chunky pixels, few flat colours, dark outlines, light from the upper left, completely flat pure green (#00FF00) background, no ground, no shadows, no text". For green things, such as trees, check the result: green objects can lose colour with the background.
 2. Turn it into real pixels, which image tools do not draw. Objects 25 to 40 pixels tall read well:
 
 ```sh

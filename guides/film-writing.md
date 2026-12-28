@@ -25,7 +25,7 @@ These rules come from clips that went wrong.
 
 ## Pictures
 
-- Make one clear picture of each person: whole head, visible face, steady clothes. See `eon guide person`. Make each place without people.
+- Make one clear picture of each person (`eon guide image`): whole head, visible face, steady clothes. See `eon guide person`. Make each place without people.
 - Keep places plain. A laptop in the picture and another in the words gives two laptops.
 - A sign in the picture must already carry its exact words.
 - A child's hands and body must be child-sized.

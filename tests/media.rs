@@ -93,6 +93,50 @@ fn files_are_sent_first_and_recognised_by_content() {
 }
 
 #[test]
+fn picture_fallback_is_standalone_and_checks_edits_before_upload() {
+    let place = Place::new("picture-limits");
+    let args = ["media", "image", "--prompt", "A boat", "--out", "boat", "--dry-run"];
+    let cloud: Ran = place.command(&args).env("NTENSE_BUILDER_SOCKET", "unavailable").output().unwrap().into();
+    cloud.bad("only in the standalone agent");
+    let mut edit = args.to_vec();
+    for _ in 0..5 { edit.extend(["--image", "missing.png"]); }
+    place.eon(&edit).bad("at most four");
+    for size in ["128x512", "1000x512", "2048x2048", "18446744073709551615x512"] {
+        place.eon(&[&args[..], &["--size", size]].concat()).bad("steps of 16");
+    }
+    place.eon(&[&args[..], &["--size", "2048x1024"]].concat()).good();
+}
+
+#[test]
+fn a_picture_is_made_or_edited_and_saved_as_png() {
+    let place = Place::new("picture");
+    let png: &[u8] = b"\x89PNG\r\n\x1a\nmade by the test";
+    let service = Service::new(move |seen, _| match seen.method.as_str() {
+        "GET" if seen.path.contains("/files/") => Ok(Some((200, vec![], png.to_vec()))),
+        "GET" if seen.path.contains("/requests/") && !seen.path.ends_with("/status") => {
+            Ok(answer(200, json!({ "image": { "url": "https://elsewhere.invalid/v1/files/o1/image.png", "file_name": "image.png", "file_size": png.len() }, "seed": 7 })))
+        }
+        _ => Err(()),
+    });
+    let new = place.with(&service, &["media", "image", "--prompt", "A boat", "--size", "1280x720", "--out", "art/boat"]);
+    assert_eq!(new.good().trim().replace('\\', "/"), "art/boat.png");
+    let sent = &service.all("POST", "/queue/")[0];
+    assert_eq!(sent.path, "/v1/queue/ntense/image");
+    assert_eq!(sent.json(), json!({ "prompt": "A boat", "width": 1280, "height": 720 }));
+
+    let mut edit = vec!["media", "image", "--prompt", "The hat from image 2 on the cat in image 1", "--out", "art/cat"];
+    for name in ["a.png", "b.png", "c.png", "d.png"] {
+        place.write(name, [png, name.as_bytes()].concat());
+        edit.extend(["--image", name]);
+    }
+    place.with(&service, &edit).good();
+    assert_eq!(service.count("POST", "/files"), 4);
+    let sent = service.all("POST", "/queue/")[1].json();
+    assert_eq!(sent["image_urls"].as_array().unwrap().len(), 4);
+    assert!(sent.get("width").is_none(), "the service follows the first picture");
+}
+
+#[test]
 fn a_broken_download_leaves_no_file() {
     let place = Place::new("partial");
     let service = Service::new(|seen, _| if seen.method == "GET" && seen.path.contains("/files/") { Ok(Some((200, vec![], b"fLaC".to_vec()))) } else { Err(()) });

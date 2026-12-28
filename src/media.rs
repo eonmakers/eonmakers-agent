@@ -50,6 +50,19 @@ pub enum Command {
         #[command(flatten)]
         run: Run,
     },
+    /// Make a picture, or edit up to four. For when you have no image tool of your own
+    Image {
+        #[command(flatten)]
+        prompt: Prompt,
+        /// A picture to edit or to take from. Repeat for image 2, image 3 and image 4
+        #[arg(long)]
+        image: Vec<PathBuf>,
+        /// Picture size, such as 1280x720
+        #[arg(long, value_parser = size)]
+        size: Option<(u64, u64)>,
+        #[command(flatten)]
+        run: Run,
+    },
     /// Speak a line, in a voice you describe or a voice you supply
     Speech {
         #[command(flatten)]
@@ -288,6 +301,27 @@ pub fn run(command: Command) -> Result<()> {
                 .set("restore_faces_below", sharpen_faces_below)
                 .set("readable_text", readable_text.then_some(true));
             make("ntense/video", input, run)
+        }
+        Command::Image { prompt, image, size, run } => {
+            if std::env::var_os("NTENSE_BUILDER_SOCKET").is_some() {
+                return Err("Image generation is available only in the standalone agent.".into());
+            }
+            // Reject invalid edits before reading or uploading any reference files.
+            if image.len() > 4 {
+                return Err("Give at most four --image references.".into());
+            }
+            if let Some((w, h)) = size {
+                let side = |n: u64| (256..=2048).contains(&n) && n % 16 == 0;
+                if !side(w) || !side(h) || w * h > 2048 * 1024 {
+                    return Err("Use sides of 256 to 2048 in steps of 16, up to 2097152 pixels in total.".into());
+                }
+            }
+            let input = Input::default()
+                .set("prompt", words(prompt.prompt, prompt.prompt_file)?)
+                .files("image_urls", image)?
+                .set("width", size.map(|s| s.0))
+                .set("height", size.map(|s| s.1));
+            make("ntense/image", input, run)
         }
         Command::Speech { text, voice, voice_text, voice_text_file, language, max_duration, feeling, feeling_strength, run } => {
             let model = if feeling.is_some() { "indexteam/indextts-2.5" } else if voice.voice.is_some() { "ntense/speech/voice-clone" } else { "ntense/speech/voice-design" };

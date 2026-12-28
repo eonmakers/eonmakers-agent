@@ -15,7 +15,7 @@ Put the photo beside a picture of the game from the same spot. Fix the three big
 
 What looks false: clean flat colours, perfectly straight edges, every house alike, no dirt where walls meet ground, no small clutter, light without reflections. Fix these before you add objects.
 
-- **Surfaces** from an image tool: "seamless square photographic surface texture", the material, colours, size of the pieces and wear from the photos, then "seen exactly straight on, flat even overcast light, no cast shadows, the pattern continues across all four edges, no objects, people, text or logos". Tile it two by two and look for seams. Set its real size: eight courses of 0.3 m cover 2.4 m of wall.
+- **Surfaces** from an image tool (`eon guide image`): "seamless square photographic surface texture", the material, colours, size of the pieces and wear from the photos, then "seen exactly straight on, flat even overcast light, no cast shadows, the pattern continues across all four edges, no objects, people, text or logos". Tile it two by two and look for seams. Set its real size: eight courses of 0.3 m cover 2.4 m of wall.
 - **Image tools invent.** They are no evidence of a real street, and not for signs. Draw signs exactly.
 - **Inside a car or cockpit:** build simple shapes at real size, take a picture from the driver's eye with green (#00FF00) windows, and have the image tool paint over it without moving the camera. Clear the green with `eon media cutout`. Make the wheel and hands as pictures of their own. Instruments, mirrors and the road stay live.
 - **Streets:** one script turns map data into one file in metres. Give a street that is driven twice one height. Run the road under the kerb and the land under the path, because meshes that only meet leave holes.
