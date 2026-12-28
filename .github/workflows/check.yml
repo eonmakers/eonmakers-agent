@@ -47,10 +47,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: aarch64-apple-darwin, os: macos-latest }
-          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: aarch64-apple-darwin, os: macos-15 }
+          - { target: x86_64-apple-darwin, os: macos-15-intel }
           - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
-          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-22.04-arm }
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
     steps:
       - uses: actions/checkout@v4
@@ -66,6 +66,8 @@ jobs:
           npx --yes playwright@1.56.1 install --with-deps chromium
           browser=$(find "$HOME/.cache/ms-playwright" -type f -name chrome -print -quit)
           test -x "$browser"
+          "$browser" --version
+          "$browser" --headless=new --disable-gpu --dump-dom about:blank
           echo "EON_BROWSER=$browser" >> "$GITHUB_ENV"
       - if: runner.os == 'macOS'
         run: brew list ffmpeg || brew install ffmpeg
