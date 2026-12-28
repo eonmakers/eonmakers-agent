@@ -14,6 +14,7 @@ mod job;
 mod lab;
 mod letter;
 mod library;
+mod login;
 mod media;
 mod model;
 mod motion;
@@ -31,7 +32,7 @@ use std::process::ExitCode;
 pub type Result<T> = std::result::Result<T, String>;
 
 #[derive(Parser)]
-#[command(name = "eon", version, about = "Make educational films, games and labs with your AI agent")]
+#[command(name = "eon", version = option_env!("EON_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")), about = "Make educational films, games and labs with your AI agent")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -40,6 +41,12 @@ struct Cli {
 #[derive(Subcommand)]
 #[allow(clippy::large_enum_variant)] // Made once, at the start.
 enum Command {
+    /// Connect this computer with your approval on EonMakers
+    Login(login::Options),
+    /// Show the source of your settings without displaying a key
+    AuthStatus,
+    /// Forget this computer's saved key without revoking it
+    Logout,
     /// Read how to do one step. Without a topic, list the topics
     Guide { topic: Option<String> },
     /// Make video, speech, music and sound effects
@@ -80,9 +87,12 @@ enum Command {
 
 fn main() -> ExitCode {
     let outcome = match Cli::parse().command {
-        Command::Motion(_) | Command::Cut(_) | Command::Setup(_) | Command::Skills(_) | Command::Work(_) | Command::Web(_) | Command::Model(model::Command::Run { .. })
+        Command::Login(_) | Command::Logout | Command::AuthStatus | Command::Motion(_) | Command::Cut(_) | Command::Setup(_) | Command::Skills(_) | Command::Work(_) | Command::Web(_) | Command::Model(model::Command::Run { .. })
             if std::env::var_os("NTENSE_BUILDER_SOCKET").is_some() => Err("Unavailable in the cloud. Use media motion, media build or the builder helper.".into()),
         Command::Guide { topic } => guide::run(topic.as_deref()),
+        Command::Login(options) => login::login(options),
+        Command::Logout => login::logout(),
+        Command::AuthStatus => config::status(),
         Command::Media(command) => media::run(command),
         Command::Film(command) => film::run(command),
         Command::Motion(command) => motion::run(command),

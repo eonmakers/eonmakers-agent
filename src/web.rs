@@ -275,7 +275,7 @@ fn keep_output() {
 #[cfg(not(windows))]
 fn keep_output() {}
 
-fn open_browser(url: &str) {
+pub(crate) fn open_browser(url: &str) {
     keep_output();
     let mut process = if cfg!(windows) {
         let mut p = Process::new("rundll32");
@@ -285,7 +285,7 @@ fn open_browser(url: &str) {
         Process::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" })
     };
     if process.arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_err() {
-        println!("Open the address above in a browser");
+        println!("Open this address in a browser on this computer: {url}");
     }
 }
 

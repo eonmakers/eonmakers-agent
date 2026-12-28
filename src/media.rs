@@ -311,7 +311,7 @@ pub fn run(command: Command) -> Result<()> {
                 return Err("Give at most four --image references.".into());
             }
             if let Some((w, h)) = size {
-                let side = |n: u64| (256..=2048).contains(&n) && n % 16 == 0;
+                let side = |n: u64| (256..=2048).contains(&n) && n.is_multiple_of(16);
                 if !side(w) || !side(h) || w * h > 2048 * 1024 {
                     return Err("Use sides of 256 to 2048 in steps of 16, up to 2097152 pixels in total.".into());
                 }

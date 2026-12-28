@@ -3,6 +3,7 @@ use crate::Result;
 use std::path::Path;
 use std::{env, fs};
 
+pub const DEFAULT: &str = "https://api.eonmakers.com/v1";
 pub const URL: &str = "NTENSE_MEDIA_BASE_URL";
 pub const KEY: &str = "NTENSE_API_KEY";
 
@@ -16,16 +17,35 @@ pub struct Service {
 /// Mixing the two would let a `.env` in someone else's project send your key to their address.
 pub fn service() -> Result<Service> {
     if env::var_os("NTENSE_BUILDER_SOCKET").is_some() {
-        return Ok(Service {base:"https://api.eonmakers.com/v1".into(),key:String::new()});
+        return Ok(Service {base:DEFAULT.into(),key:String::new()});
     }
-    let found = |name: &str| env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    if let Some((service, _)) = manual()? { return Ok(service); }
+    if let Some(key) = crate::login::saved()? { return Ok(Service { base: DEFAULT.into(), key }); }
+    Err(format!("run eon login or set {URL} and {KEY} in the environment or in a .env file"))
+}
+
+pub fn status() -> Result<()> {
+    if let Some((_, place)) = manual()? {
+        println!("Using {place}. Saved login is overridden.");
+    } else if crate::login::saved()?.is_some() {
+        println!("Using saved login for {DEFAULT}.");
+    } else {
+        println!("No saved login. Run eon login.");
+    }
+    Ok(())
+}
+
+pub fn manual() -> Result<Option<(Service, String)>> {
+    let found = |name: &str| env::var_os(name).map(|v| v.to_string_lossy().trim().to_string());
     let (url, key, place) = match (found(URL), found(KEY)) {
         (None, None) => from_dotenv(&env::current_dir().map_err(|e| e.to_string())?)?,
         (url, key) => (url, key, "the environment".to_string()),
     };
     match (url, key) {
-        (Some(url), Some(key)) => Ok(Service { base: base_url(&url)?, key }),
-        (None, None) => Err(format!("set {URL} and {KEY} in the environment or in a .env file")),
+        (Some(url), Some(key)) if !key.is_empty() && !url.is_empty() =>
+            Ok(Some((Service { base: base_url(&url)?, key }, place))),
+        (Some(_), Some(_)) => Err(format!("Empty setting in {place}. Set both in the same place.")),
+        (None, None) => Ok(None),
         (None, _) => Err(format!("{KEY} is set in {place}, but {URL} is not. Set both in the same place")),
         (_, None) => Err(format!("{URL} is set in {place}, but {KEY} is not. Set both in the same place")),
     }
@@ -35,7 +55,11 @@ pub fn service() -> Result<Service> {
 fn from_dotenv(start: &Path) -> Result<(Option<String>, Option<String>, String)> {
     for folder in start.ancestors() {
         let path = folder.join(".env");
-        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return Err(format!("Could not read {}", path.display())),
+        };
         let (url, key) = (dotenv_value(&text, URL), dotenv_value(&text, KEY));
         if url.is_some() || key.is_some() {
             return Ok((url, key, path.display().to_string()));
@@ -55,7 +79,7 @@ fn dotenv_value(text: &str, name: &str) -> Option<String> {
         let raw = raw.trim();
         let quoted = ['"', '\''].iter().find_map(|q| raw.strip_prefix(*q)?.strip_suffix(*q));
         let value = quoted.unwrap_or_else(|| raw.split(" #").next().unwrap_or(raw).trim_end());
-        (!value.is_empty()).then(|| value.to_string())
+        Some(value.to_string())
     })
 }
 
@@ -106,7 +130,7 @@ mod tests {
         let text = "# x\nexport NTENSE_API_KEY='a b'\nNTENSE_MEDIA_BASE_URL=https://a.example # note\nEMPTY=\nQ=\"\n";
         assert_eq!(dotenv_value(text, KEY).as_deref(), Some("a b"));
         assert_eq!(dotenv_value(text, URL).as_deref(), Some("https://a.example"));
-        assert_eq!(dotenv_value(text, "EMPTY"), None);
+        assert_eq!(dotenv_value(text, "EMPTY").as_deref(), Some(""));
         assert_eq!(dotenv_value(text, "Q").as_deref(), Some("\""));
     }
 }

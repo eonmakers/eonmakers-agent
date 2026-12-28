@@ -1,40 +1,121 @@
-# Tests on every system and leaves the programs as downloads on the run's page. Publishes nothing.
-name: Check
+name: Release EonMakers Agent
 on:
-  push:
-  pull_request:
-  workflow_dispatch:
-permissions:
-  contents: read
+  release:
+    types: [published]
+permissions: {}
+concurrency:
+  group: eon-release-${{ github.event.release.id }}
+  cancel-in-progress: false
 jobs:
+  version:
+    if: github.repository == 'eonmakers/eonmakers-agent' && github.event.release.draft == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - name: Check release channel, branch and published tag
+        id: verify
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          BETA: ${{ github.event.release.prerelease }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          number='(0|[1-9][0-9]*)'
+          pattern="^v$number[.]$number[.]$number"
+          if [[ "$BETA" == true ]]; then
+            branch=dev
+            pattern+="[-]beta[.][1-9][0-9]*"
+          else
+            branch=main
+          fi
+          [[ "$TAG" =~ ${pattern}$ && ${#TAG} -le 64 && "$GITHUB_REF" == "refs/tags/$TAG" ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$branch" --jq .sha)" = "$GITHUB_SHA"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
   check:
+    needs: version
+    permissions:
+      contents: read
+    env:
+      EON_BUILD_VERSION: ${{ needs.version.outputs.version }}
+    timeout-minutes: 50
     name: ${{ matrix.target }}
-    runs-on: ${{ matrix.on }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { target: aarch64-apple-darwin, on: macos-latest }
-          - { target: x86_64-apple-darwin, on: macos-latest }
-          - { target: x86_64-unknown-linux-musl, on: ubuntu-latest }
-          - { target: aarch64-unknown-linux-musl, on: ubuntu-24.04-arm }
-          - { target: x86_64-pc-windows-msvc, on: windows-latest }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - run: rustup toolchain install stable --profile minimal --component clippy --target ${{ matrix.target }} && rustup default stable
-      - if: contains(matrix.target, 'linux')
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: rustup toolchain install 1.93.0 --profile minimal --component clippy --target ${{ matrix.target }} && rustup default 1.93.0
+      - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y musl-tools ffmpeg
-      - if: contains(matrix.target, 'apple')
-        run: brew install ffmpeg
-      - if: contains(matrix.target, 'windows')
+      - name: Supply a browser on Linux ARM
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        run: |
+          npx --yes playwright@1.56.1 install --with-deps chromium
+          browser=$(find "$HOME/.cache/ms-playwright" -type f -name chrome -print -quit)
+          test -x "$browser"
+          echo "EON_BROWSER=$browser" >> "$GITHUB_ENV"
+      - if: runner.os == 'macOS'
+        run: brew list ffmpeg || brew install ffmpeg
+      - if: runner.os == 'Windows'
         run: choco install ffmpeg -y
       - run: cargo clippy --locked --all-targets --target ${{ matrix.target }} -- -D warnings
       - run: cargo test --locked --target ${{ matrix.target }}
       - run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Package binary, licence and instructions
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir package
+          cp README.md LICENSE package/
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp "target/$TARGET/release/eon.exe" package/
+            python -m zipfile -c "eon-$TARGET.zip" package/eon.exe package/LICENSE package/README.md
+          else
+            cp "target/$TARGET/release/eon" package/
+            tar -C package -czf "eon-$TARGET.tar.gz" eon LICENSE README.md
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: eon-${{ matrix.target }}
-          path: |
-            target/${{ matrix.target }}/release/eon
-            target/${{ matrix.target }}/release/eon.exe
+          path: eon-${{ matrix.target }}.*
+          if-no-files-found: error
+          compression-level: 0
+  publish:
+    needs: [version, check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: eon-*
+          merge-multiple: true
+      - name: Attach all verified packages to the same published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          RELEASE: ${{ github.event.release.id }}
+          BETA: ${{ github.event.release.prerelease }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE" | jq -e --arg tag "$TAG" --argjson beta "$BETA" '.tag_name==$tag and .prerelease==$beta and .draft==false'
+          files=(eon-*.tar.gz eon-*.zip)
+          test "${#files[@]}" = 5
+          sha256sum "${files[@]}" > SHA256SUMS
+          gh release upload "$TAG" "${files[@]}" SHA256SUMS --repo "$GITHUB_REPOSITORY"

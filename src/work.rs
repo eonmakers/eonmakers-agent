@@ -141,10 +141,10 @@ pub fn run(command: Command) -> Result<()> {
                 usage.push(local);
             }
             for path in &usage {
-                if let Ok(items) = folder.join("items").canonicalize() {
-                    if path.canonicalize().map_err(|e|e.to_string())?.starts_with(items) {
-                        return Err("Keep usage exports outside the uploaded items folder".into());
-                    }
+                if let Ok(items) = folder.join("items").canonicalize()
+                    && path.canonicalize().map_err(|e|e.to_string())?.starts_with(items)
+                {
+                    return Err("Keep usage exports outside the uploaded items folder".into());
                 }
             }
             let report = usage::report(&usage)?;

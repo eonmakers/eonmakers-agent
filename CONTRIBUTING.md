@@ -23,6 +23,10 @@ To update, get the new source, then run the last two commands again. Windows als
 
 Instructions for AI agents are in `guides/`, and are built into the program. Keep each one short, and put limits and default values in the service or the code, not in the text. Tests run every command that a guide shows.
 
+## Releases
+
+Only publishing a GitHub release starts the release workflow. Tag the current tip of `dev` with a version such as `v0.1.0-beta.1` and select **Set as a pre-release** for beta. For production, tag the current tip of `main` with a stable version such as `v0.1.0` and publish a regular release. Branch pushes, tag pushes and drafts do not build binaries. The workflow checks the version and source commit, tests all five targets, and attaches the archives and SHA-256 checksums to the same release.
+
 ## The licence you grant
 
 **You keep ownership of your contribution.** By submitting it to this repository, you grant Ntense AI Pty Ltd a **non-exclusive**, worldwide, perpetual, irrevocable, royalty-free licence to use, modify, distribute and commercialise it, and to license it to others on any terms.

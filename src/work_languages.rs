@@ -36,9 +36,7 @@ pub fn destination(brief: &Value, id: &str) -> Result<PathBuf> {
         Err(e)
             if e.kind() == std::io::ErrorKind::AlreadyExists
                 && root.symlink_metadata().is_ok_and(|m| m.is_dir()) =>
-        {
-            ()
-        }
+        {}
         Err(e) => return Err(format!("Cannot create a safe contribution directory: {e}")),
     }
     let mut slug = field(brief, "title")

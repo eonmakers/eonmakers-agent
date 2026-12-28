@@ -15,4 +15,4 @@ Read only what you need.
 
 Some commands open a page in the user's browser. Run the command again to show it. It reuses the page that is running, so never start another or change the port unless the user asks. Stop it with `eon web stop` when they have finished.
 
-If `eon` is not found, tell the user it needs installing. If it asks for an address or a key, ask the user to set them. Never print a key or put one in a file you share.
+For setup, ask the user to install `eon` and run `eon login` privately. Only the user may approve key creation. Never request, read or share a key.

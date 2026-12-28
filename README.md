@@ -11,7 +11,26 @@ Imagine you’re responsible for a grain store in ancient Uruk. Grain comes in, 
 
 Our goal is to help you build experiences like this with tools you choose. You won’t need to buy tokens from EonMakers. Optional cloud services, including video, speech and music through [ntense.ai](https://ntense.ai/), may have their own charges.
 
-We’ll publish the agent, setup instructions and examples here when they’re ready. In the meantime, [explore EonMakers](https://eonmakers.com/).
+## Install and connect
+
+Download the archive for your computer from [GitHub Releases](https://github.com/eonmakers/eonmakers-agent/releases). Choose a prerelease only if you want to test a beta. Check the archive against the release’s `SHA256SUMS`, extract it and put `eon` (Windows: `eon.exe`) on your PATH. Run `eon --version` and `eon skills install` to set up your AI tools.
+
+Run `eon login` in your own terminal. Sign in on EonMakers, check the eight characters against your terminal, then click **Create key and connect**. Allow local network access if the browser asks. Only approve a request you started. A connected agent can spend your credits. A login expires after five minutes if you leave it unfinished.
+
+Over SSH or on a computer without a browser, open [Agent & APIs](https://eonmakers.com/ai-agent/) on a trusted device. Click **Create key**, copy the key once, then paste it at the hidden prompt on the machine that will use it. SSH selects this mode automatically. You can also run `eon login --paste`. Keep keys out of chat, shell commands and shared files.
+
+The CLI uses `https://api.eonmakers.com/v1` and keeps the saved key in a private file at `~/.eon/auth/key`. The file contains the key in plain text. Protect your OS account and backups. Run `eon auth-status` to see the active source without displaying the key. `eon logout` forgets the saved login on this device. Revoke old or lost keys on the website.
+
+### Manual settings
+
+The shell environment takes priority, followed by the closest `.env` in this directory or its parents, then the saved login. Set both values together. A partial override stops the command to protect your saved key.
+
+```dotenv
+NTENSE_MEDIA_BASE_URL=https://api.eonmakers.com/v1
+NTENSE_API_KEY=replace-with-your-own-key
+```
+
+Use a private, ignored file. Remove both settings to return to the saved login. Run `eon media models` to check access without requesting a render.
 
 ## Source code
 
