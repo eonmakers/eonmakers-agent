@@ -59,7 +59,7 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install 1.93.0 --profile minimal --component clippy --target ${{ matrix.target }} && rustup default 1.93.0
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y musl-tools ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
       - name: Supply a browser on Linux ARM
         if: matrix.target == 'aarch64-unknown-linux-musl'
         run: |
@@ -69,10 +69,34 @@ jobs:
           "$browser" --version
           "$browser" --headless=new --disable-gpu --dump-dom about:blank
           echo "EON_BROWSER=$browser" >> "$GITHUB_ENV"
-      - if: runner.os == 'macOS'
-        run: brew list ffmpeg || brew install ffmpeg
-      - if: runner.os == 'Windows'
-        run: choco install ffmpeg -y
+      - name: Install the agent's pinned FFmpeg and ffprobe for tests
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          py=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then py=python; fi
+          "$py" - <<'PY'
+          import gzip, hashlib, os, pathlib, re, subprocess
+          target = os.environ['TARGET']
+          system = 'win32' if 'windows' in target else 'darwin' if 'apple' in target else 'linux'
+          arch = 'arm64' if target.startswith('aarch64') else 'x64'
+          folder = pathlib.Path(os.environ['RUNNER_TEMP']) / 'eon-tools'
+          folder.mkdir()
+          source = pathlib.Path('src/setup.rs').read_text(encoding='utf-8')
+          for tool in ['ffmpeg', 'ffprobe']:
+              url = f'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/{tool}-{system}-{arch}.gz'
+              size, digest = re.search(re.escape(url) + r'", ([0-9]+), "([0-9a-f]{64})"', source).groups()
+              data = subprocess.check_output(['curl', '-fsSL', '--retry', '3', '--max-time', '120', url])
+              if len(data) != int(size) or hashlib.sha256(data).hexdigest() != digest:
+                  raise RuntimeError('Unexpected binary for ' + tool)
+              exe = folder / (tool + ('.exe' if system == 'win32' else ''))
+              exe.write_bytes(gzip.decompress(data))
+              exe.chmod(0o755)
+              print(subprocess.check_output([str(exe), '-version']).splitlines()[0])
+          with open(os.environ['GITHUB_PATH'], 'a', encoding='utf-8') as path:
+              print(folder, file=path)
+          PY
       - run: cargo clippy --locked --all-targets --target ${{ matrix.target }} -- -D warnings
       - run: cargo test --locked --target ${{ matrix.target }}
       - run: cargo build --locked --release --target ${{ matrix.target }}
