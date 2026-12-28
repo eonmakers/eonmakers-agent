@@ -245,7 +245,9 @@ fn small() -> Value {
 }
 fn probe(place: &Place, file: &str, what: &str) -> String {
     let out = std::process::Command::new("ffprobe").args(["-v", "error", "-show_entries", what, "-of", "csv=p=0"]).arg(place.path(file)).output().unwrap();
-    String::from_utf8(out.stdout).unwrap().trim().to_string()
+    assert!(out.status.success(), "ffprobe failed");
+    // ffprobe on Windows separates its CSV records with CRLF.
+    String::from_utf8(out.stdout).unwrap().trim().replace("\r\n", "\n")
 }
 
 #[test]
