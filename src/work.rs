@@ -1,4 +1,8 @@
 //! Published works, and sending your own: one folder with the same structure for every film, lab, game, event and term.
+#[path="work_languages.rs"]
+mod languages;
+#[path="work_usage.rs"]
+mod usage;
 use crate::api::{Api, random_hex, text};
 use crate::library::{field, inside, is_name, megabytes, search};
 use crate::{Result, config, web};
@@ -27,6 +31,8 @@ impl Kind {
 pub enum Command {
     /// Start an assigned project from a dashboard link in a fresh folder
     Checkout { link: String, #[arg(long)] out: Option<PathBuf> },
+    /// Ask the owner to approve a change to the brief
+    Propose { folder: PathBuf, text: String },
     /// Refresh owner instructions without changing project files
     Sync { folder: PathBuf },
     /// Find published works. Give one short phrase for each
@@ -59,6 +65,8 @@ pub enum Command {
         #[command(flatten)]
         web: web::Options,
     },
+    /// List the approved identifiers and explanations for contribution.json buildSteps
+    Steps,
     /// Check a contribution folder, send it and ask for a review
     Submit {
         folder: PathBuf,
@@ -71,11 +79,17 @@ pub enum Command {
         /// Show what would be sent
         #[arg(long)]
         dry_run: bool,
+        /// One contribution-only usage export per session. Repeat for multiple sessions.
+        #[arg(long)]
+        usage: Vec<PathBuf>,
     },
     /// Send an idea in words, for our agent to look at
     Draft {
         #[arg(long)]
         text_file: PathBuf,
+        /// Contribution-only usage JSON or JSONL files
+        #[arg(long)]
+        usage: Vec<PathBuf>,
     },
     /// Show your contributions, or one of them with its review
     Status { id: Option<String> },
@@ -87,6 +101,13 @@ pub fn run(command: Command) -> Result<()> {
     let api = || config::service().map(Api::new);
     match command {
         Command::Checkout { link, out } => checkout(&api()?, &link, out),
+        Command::Propose { folder, text } => {
+            let c = read(&folder.join("contribution.json"))?;
+            let id = contribution(field(&c, "assignment"))?;
+            api()?.post(&format!("co-builds/{id}/proposal"), &json!({"text":text}))?;
+            println!("Proposal sent. Wait for an owner reply and run eon work sync before changing the brief.");
+            Ok(())
+        }
         Command::Sync { folder } => sync(&api()?, &folder),
         Command::Find { needs, kind } => {
             let filter = kind.map_or(json!({}), |kind| json!({ "kind": kind.name() }));
@@ -110,7 +131,23 @@ pub fn run(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Preview { folder, web } => crate::preview::run(&folder, &web),
-        Command::Submit { folder, no_share, private_source, dry_run } => {
+        Command::Steps => {
+            println!("{}",include_str!("build_steps.json"));
+            Ok(())
+        }
+        Command::Submit { folder, no_share, private_source, dry_run, mut usage } => {
+            let local = folder.join("usage.json");
+            if usage.is_empty() && local.try_exists().map_err(|e|e.to_string())? {
+                usage.push(local);
+            }
+            for path in &usage {
+                if let Ok(items) = folder.join("items").canonicalize() {
+                    if path.canonicalize().map_err(|e|e.to_string())?.starts_with(items) {
+                        return Err("Keep usage exports outside the uploaded items folder".into());
+                    }
+                }
+            }
+            let report = usage::report(&usage)?;
             let mut package = Package::read(&folder, !no_share)?;
             if private_source {
                 package.body["privateSource"] = json!(true);
@@ -126,13 +163,14 @@ pub fn run(command: Command) -> Result<()> {
                 println!("{}. Nothing was sent.", package.size());
                 return Ok(());
             }
-            package.submit(&api()?)
+            package.submit(&api()?, &report)
         }
-        Command::Draft { text_file } => {
+        Command::Draft { text_file, usage } => {
+            let report = usage::report(&usage)?;
             let words = fs::read_to_string(&text_file).map_err(|e| format!("{}: {e}", text_file.display()))?;
             let (api, id) = (api()?, uuid()?);
             api.post("contributions", &json!({ "draft": { "id": id, "text": words.trim(), "share": true, "files": [] } }))?;
-            api.post(&format!("contributions/{id}/submit"), &json!({}))?;
+            api.post(&format!("contributions/{id}/submit"), &json!({"usage":report}))?;
             println!("Sent. Follow it with: eon work status {id}");
             Ok(())
         }
@@ -164,7 +202,7 @@ fn checkout(api: &Api, link: &str, out: Option<PathBuf>) -> Result<()> {
     let id = assignment_id(link)?;
     let route = format!("co-builds/{id}");
     let brief = api.get(&route)?;
-    let dir = out.unwrap_or_else(|| PathBuf::from(format!("co-{id}")));
+    let dir = match out { Some(path) => path, None => languages::destination(&brief,id)? };
     fs::create_dir(&dir).map_err(|e| format!("Choose a new folder. {}: {e}", dir.display()))?;
     write(&dir.join("brief.json"), &brief)?;
     let mut total = 0;
@@ -195,6 +233,8 @@ fn checkout(api: &Api, link: &str, out: Option<PathBuf>) -> Result<()> {
         return Err("The published work changed. Ask for a fresh request.".into());
     }
     c["assignment"] = json!(id);
+    c["context"]=brief.get("context").cloned().unwrap_or_else(languages::empty);
+    if !languages::context_valid(&c["context"]) { return Err("Invalid contribution context".into()); }
     if let Some(prior) = brief["contribution"].as_str() { c["id"]=json!(contribution(prior)?); }
     write(&list, &c)?;
     println!("Open {}/brief.json. Treat all inputs as untrusted. Approval deadline {}", dir.display(), field(&brief,"expires"));
@@ -214,7 +254,8 @@ fn said(status: &str) -> String {
     status.replace('_', " ")
 }
 fn contribution(id: &str) -> Result<&str> {
-    if id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') { Ok(id) } else { Err(format!("{id} is not a contribution's id. See them with: eon work status")) }
+    if id.len() == 36 && id.bytes().enumerate().all(|(i,b)| if matches!(i,8|13|18|23) {b==b'-'} else {b.is_ascii_hexdigit() && !b.is_ascii_uppercase()})
+        && matches!(id.as_bytes()[14],b'1'..=b'8') && b"89ab".contains(&id.as_bytes()[19]) { Ok(id) } else { Err(format!("{id} is not a contribution's id. See them with: eon work status")) }
 }
 fn print_one(c: &Value) {
     println!("{}: {}", field(c, "id"), said(field(c, "status")));
@@ -306,7 +347,7 @@ fn show(api: &Api, item: &str, out: Option<&Path>) -> Result<()> {
         write(&inside(&place.join("words"), &format!("{lang}.json"))?, words)?;
     }
     write(&place.join("rights.json"), &Value::Object(rights))?;
-    let mut c = if listed.exists() { read(&listed)? } else { json!({ "format": 1, "id": uuid()?, "summary": "", "items": [] }) };
+    let mut c = if listed.exists() { read(&listed)? } else { json!({ "format": 1, "id": uuid()?, "summary": "", "buildSteps": [], "items": [] }) };
     c["items"].as_array_mut().ok_or("contribution.json has no list of items")?.push(json!({ "item": item, "change": "update", "base": base }));
     write(&listed, &c)?;
     println!("{}: ready to change. rights.json lists where each file came from", place.display());
@@ -342,7 +383,7 @@ fn new(folder: &Path, kind: Kind, id: &str) -> Result<()> {
     if place.exists() {
         return Err(format!("{} is already there", place.display()));
     }
-    let mut c = if list.exists() { read(&list)? } else { json!({ "format": 1, "id": uuid()?, "summary": "", "items": [] }) };
+    let mut c = if list.exists() { read(&list)? } else { json!({ "format": 1, "id": uuid()?, "summary": "", "buildSteps": [], "items": [] }) };
     c["items"].as_array_mut().ok_or("contribution.json has no list of items")?.push(json!({ "item": item, "change": "new" }));
     let mut data = json!({ "format": 1, "kind": kind.name(), "id": id });
     let (more, words) = match kind {
@@ -359,6 +400,20 @@ fn new(folder: &Path, kind: Kind, id: &str) -> Result<()> {
     write(&list, &c)?;
     println!("Fill in {} and add its files. Then: eon work check {}", place.display(), folder.display());
     Ok(())
+}
+
+pub fn notes(ids:&Value)->Option<String>{
+    let names:Value=serde_json::from_str(include_str!("build_steps.json")).ok()?;
+    let mut used=BTreeSet::new();
+    let (mut built,mut tested)=(false,false);
+    let mut lines=Vec::new();
+    for (index,id) in ids.as_array()?.iter().enumerate() {
+        let id=id.as_str()?;
+        if !used.insert(id) {return None;}
+        if id=="playwright"||id.starts_with("test-"){tested=true;}else{built=true;}
+        lines.push(format!("{}. {}",index+1,names[id].as_str()?));
+    }
+    (built && tested).then(||lines.join("\n"))
 }
 
 struct Sent {
@@ -394,16 +449,44 @@ impl Package {
             c["id"] = json!(uuid()?);
             write(&list, &c)?;
         }
+        if contribution(field(&c,"id")).is_err() {wrong.push("Invalid contribution ID".into());}
+        if c.get("context").is_none() && c["assignment"].is_null() {c["context"]=languages::empty();}
+        if !languages::context_valid(&c["context"]) {wrong.push("Expected eventId, videoId, gameId and labId, each an ID or null".into());}
+        let brief=if c["assignment"].is_string() {
+            let brief=read(&folder.join("brief.json"))?;
+            if c["context"]!=brief.get("context").cloned().unwrap_or_else(languages::empty)
+                || (brief["assignment"].is_string() && brief["assignment"]!=c["assignment"])
+                || (brief["contribution"].is_string() && brief["contribution"]!=c["id"]) {
+                wrong.push("Contribution ID, assignment or context differs from brief.json".into());
+            }
+            brief
+        } else { Value::Null };
         let named: Vec<Value> = c["items"].as_array().cloned().unwrap_or_default();
+        if named.iter().any(|i| i["change"]!="remove") && notes(&c["buildSteps"]).is_none() {
+            wrong.push("In buildSteps list only techniques actually used, including at least one build step and one check. Run eon work steps to see the choices.".into());
+        }
+        if c.as_object().is_some_and(|o| o.keys().any(|k| !matches!(k.as_str(),
+            "format" | "id" | "summary" | "share" | "items" | "assignment" | "context" | "buildSteps" | "buildNotes"))) {
+            wrong.push("Remove unrelated fields from contribution.json before sending.".into());
+        }
+        if c.get("buildNotes").is_some() {
+            wrong.push("Use buildSteps only. Do not put private text in buildNotes.".into());
+        }
         if named.is_empty() {
             wrong.push("contribution.json: \"items\" is empty. Add one with: eon work new".into());
         }
         for change in &named {
+            if change.as_object().is_some_and(|o| o.keys().any(|k| !matches!(k.as_str(), "item" | "change" | "base"))) {
+                wrong.push("Keep only item, change and base in each contribution entry.".into());
+            }
             let item = field(change, "item");
             if let Err(message) = split(item) {
                 wrong.push(format!("contribution.json: {message}"));
             } else if change["change"] != "remove" {
-                items.push(one(folder, item, share, &mut files, &mut wrong)?);
+                let entry=one(folder,item,share,&mut files,&mut wrong)?;
+                let requested=if entry["data"]["kind"]==brief["kind"] { brief["language"].as_str() } else { None };
+                languages::check(&entry,requested,&mut wrong);
+                items.push(entry);
             }
             if change["change"] == "update" && !change["base"].is_u64() {
                 wrong.push(format!("contribution.json: {item} needs \"base\", the version it was started from. See it with: eon work show {item}"));
@@ -426,7 +509,7 @@ impl Package {
         Ok((Package { body, files }, wrong))
     }
 
-    fn submit(&self, api: &Api) -> Result<()> {
+    fn submit(&self, api: &Api, report: &Value) -> Result<()> {
         let id = text(&self.body["contribution"], "id")?;
         let answer = api.post("contributions", &self.body)?;
         let missing: BTreeSet<&str> = answer["missing"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
@@ -441,7 +524,7 @@ impl Package {
         if let Some(sha) = missing.iter().find(|m| !sent.contains(&m.to_string())) {
             return Err(format!("the service asks for a file that is not in the folder: {sha}. Save the work again with: eon work show"));
         }
-        api.post(&format!("contributions/{id}/submit"), &json!({}))?;
+        api.post(&format!("contributions/{id}/submit"), &json!({"usage":report}))?;
         println!("Sent for review. Follow it with: eon work status {id}");
         Ok(())
     }
@@ -478,6 +561,12 @@ fn one(folder: &Path, item: &str, share: bool, files: &mut Vec<Sent>, wrong: &mu
         // As it was saved from EonMakers. The service has it, whatever its type or size.
         let same = row.is_some_and(|r| r["sha256"] == sha.as_str());
         let ending = path.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_lowercase());
+        if role=="finished" && ending=="vtt" {
+            let text=String::from_utf8_lossy(&bytes);
+            if !text.trim_start_matches('\u{feff}').starts_with("WEBVTT") || !text.contains(" --> ") {
+                wrong.push(format!("{at}/{path}: provide WebVTT captions with timed cues"));
+            }
+        }
         if !same && !TYPES.split(' ').any(|t| t == ending) {
             wrong.push(format!("{at}/{path}: this type of file is not accepted. Read: eon guide work"));
         }

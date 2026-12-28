@@ -54,11 +54,12 @@ fn a_published_work_is_saved_ready_to_change() {
     let item = "better/items/event/gold";
     assert_eq!((place.read(&format!("{item}/project/plan.md")), place.read(&format!("{item}/media/gold/thumb.webp"))), ("new".into(), "cover".into()), "the newest file of a name");
     assert!(!service.all("GET", "/open/")[0].headers.contains_key("authorization"), "the key goes only to the service");
-    let list: Value = serde_json::from_str(&place.read("better/contribution.json")).unwrap();
+    let mut list: Value = serde_json::from_str(&place.read("better/contribution.json")).unwrap();
     assert_eq!(list["items"], json!([{ "item": "event/gold", "change": "update", "base": 3 }]));
     place.with(&service, &["work", "show", "event/gold", "--out", "better"]).bad("already there");
 
     // The map is not shared, so it is only named. The folder is whole without it.
+    list["buildSteps"]=json!(["editing","test-review"]);
     place.write("better/contribution.json", list.to_string().replace("\"summary\":\"\"", "\"summary\":\"A clearer title.\""));
     place.write(&format!("{item}/words/en.json"), r#"{"title": "The gold rush"}"#);
     let said = place.with(&service, &["work", "submit", "better", "--dry-run"]).good();
@@ -105,6 +106,7 @@ fn a_folder_is_shown_as_visitors_will_see_it() {
     let url = pages.running().remove(0);
     let look = get(&url, "/api/look");
     assert_eq!((&look["problems"], &look["items"][0]["item"], &look["items"][0]["words"]["es"]["title"]), (&json!([]), &json!("lab/tide-clock"), &json!("Reloj de mareas")));
+    assert!(look["buildNotes"].as_str().unwrap().contains("HTML"));
     let play = look["play"].as_str().unwrap();
     let page = ask(&url, &format!("{play}lab/tide-clock/page/index.html"), &[("origin", "null")], None);
     let rule = page.1["content-security-policy"].to_str().unwrap();
@@ -134,6 +136,9 @@ fn lab(place: &Place) {
     data["about"]["terms"] = json!(["tides"]);
     place.write(&format!("{item}/item.json"), data.to_string());
     place.write(&format!("{item}/words/en.json"), r#"{"title": "Tide clock", "blurb": "Move the Moon."}"#);
+    for lang in ["es","pt-BR","id","hi","zh-Hans","zh-Hant"] {
+        place.write(&format!("{item}/words/{lang}.json"), r#"{"title":"Tide clock"}"#);
+    }
     place.write(&format!("{item}/page/index.html"), "<!doctype html>");
     place.write(&format!("{item}/page/boat.glb"), "glTF");
     place.write(&format!("{item}/media/cover.webp"), "cover");
@@ -141,6 +146,7 @@ fn lab(place: &Place) {
     place.write(&format!("{item}/rights.json"), r#"{"page/boat.glb": {"source": "library", "library": "row-boat@2", "from": "originals/boat.blend"}}"#);
     let mut list: Value = serde_json::from_str(&place.read("tides/contribution.json")).unwrap();
     list["summary"] = json!("A clock that shows the tide.");
+    list["buildSteps"] = json!(["html","test-browser"]);
     place.write("tides/contribution.json", list.to_string());
 }
 
@@ -167,7 +173,11 @@ fn a_folder_is_checked_and_sent() {
     assert!(said.contains("items/lab/tide-clock/page/index.html") && said.ends_with("Nothing was sent.\n"), "{said}");
     assert!(service.seen.lock().unwrap().is_empty());
 
-    place.with(&service, &["work", "submit", "tides", "--no-share"]).good();
+    place.write("tides/usage.json",r#"{"models":[{"provider":"sample","model":"one","input":3,"output":5,"prompt":"private"}]}"#);
+    let preview = place.with(&service, &["work", "submit", "tides", "--dry-run"]).good();
+    assert!(!preview.contains("sample") && !preview.contains("Reference usage") && !preview.contains("models"));
+    let output = place.with(&service, &["work", "submit", "tides", "--no-share"]).good();
+    assert!(!output.contains("sample") && !output.contains("tokens"));
     let body = lists.lock().unwrap().clone();
     let paths: Vec<_> = body["items"][0]["files"]["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap().to_string()).collect();
     assert_eq!((body["contribution"]["share"].clone(), paths), (json!(false), vec!["media/cover.webp".into(), "page/boat.glb".into(), "page/index.html".into()]), "originals stay here");
@@ -177,8 +187,13 @@ fn a_folder_is_checked_and_sent() {
     assert_eq!(service.all("PUT", "/files/")[0].headers["content-type"], "application/octet-stream");
     let id = body["contribution"]["id"].as_str().unwrap();
     assert_eq!(service.count("POST", &format!("/contributions/{id}/submit")), 1);
+    let sent=service.all("POST",&format!("/v1/contributions/{id}/submit"))[0].json();
+    assert_eq!(sent["usage"]["models"][0]["input"],3);
+    assert!(!sent.to_string().contains("private"));
     assert!(place.read("tides/contribution.json").contains(id), "the id stays for the next try");
     let mut c: Value = serde_json::from_str(&place.read("tides/contribution.json")).unwrap();
+    c["context"]=json!({"eventId":null,"videoId":null,"gameId":null,"labId":null});
+    place.write("tides/brief.json",json!({"context":c["context"]}).to_string());
     c["assignment"]=json!("12345678-aaaa-4bbb-8000-123456789abc");
     place.write("tides/contribution.json", c.to_string());
     place.with(&service, &["work","submit","tides","--private-source"]).good();
@@ -238,13 +253,16 @@ fn checkout_requires_a_bound_link_and_preserves_inputs() {
     let (place, id) = (Place::new("assignment"), "12345678-aaaa-4bbb-8000-123456789abc");
     let service = Service::new(move |seen, _| {
         if seen.path==format!("/v1/co-builds/{id}") {
-            Ok(answer(200,json!({"kind":"game","prompt":"Build it","files":[{"path":"ref/readme.txt","bytes":4,"sha256":sha("data")}]})))
+            Ok(answer(200,json!({"kind":"game","title":"Solar System Lab","context":{"eventId":"solar-system","videoId":null,"gameId":null,"labId":null},"prompt":"Build it","files":[{"path":"ref/readme.txt","bytes":4,"sha256":sha("data")}]})))
         } else if seen.path==format!("/v1/co-builds/{id}/files/{}",sha("data")) {
             Ok(Some((200,vec![],b"data".to_vec())))
         } else { Ok(answer(404,json!({}))) }
     });
     let link=format!("https://eonmakers.com/co-build/{id}");
     place.with(&service,&["work","checkout","https://example.org/foo"]).bad("Expected");
+    place.with(&service,&["work","checkout",&link]).good();
+    let auto:Value=serde_json::from_str(&place.read("eonmakers-contributions/solar-system-lab/contribution.json")).unwrap();
+    assert_eq!(auto["context"]["eventId"],"solar-system");
     place.with(&service,&["work","checkout",&link,"--out","job"]).good();
     let c:Value=serde_json::from_str(&place.read("job/contribution.json")).unwrap();
     assert_eq!(c["assignment"],id);

@@ -66,6 +66,7 @@ impl Preview {
             Err(problem) => said["problems"] = json!([problem]),
             Ok((package, problems)) => {
                 let changes = &package.body["contribution"]["items"];
+                said["buildNotes"] = json!(crate::work::notes(&package.body["contribution"]["buildSteps"]));
                 said["summary"] = package.body["contribution"]["summary"].clone();
                 said["problems"] = json!(problems);
                 said["removed"] = changes.as_array().into_iter().flatten().filter(|c| c["change"] == "remove").map(|c| c["item"].clone()).collect();

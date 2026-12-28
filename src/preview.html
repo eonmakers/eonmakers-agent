@@ -48,15 +48,42 @@
 <header>
   <h1>Preview</h1>
   <p id="folder"></p>
+  <label id="voice-label">Audio <select id="voice"></select></label>
   <label>Language <select id="lang"></select></label>
 </header>
 <main>
   <div id="check" role="status"></div>
   <nav id="items" aria-label="Items"></nav>
   <article id="item"></article>
+  <details id="explanation"><summary>How it was built</summary><p style="white-space:pre-line" id="build-notes"></p></details>
+  <section id="decision">
+    <p>Copy a reply to your AI agent. Nothing is submitted from this preview.</p>
+    <label>Changes <textarea id="feedback" rows="2"></textarea></label>
+    <button id="suggest">Suggest changes</button>
+    <button disabled id="submit">Submit to EonMakers for review</button>
+    <p id="reply" role="status"></p>
+  </section>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
+async function reply(text) {
+  $('reply').textContent=text;
+  try {
+    await navigator.clipboard.writeText(text);
+    $('reply').textContent='Copied. Paste the reply into your AI agent.';
+  } catch { /* The selectable message is the fallback. */ }
+}
+$('suggest').onclick=()=>{
+  const text=$('feedback').value.trim();
+  if(!text) return $('feedback').focus();
+  reply('Please make these changes and show me a revised preview before submission: '+text);
+};
+$('submit').onclick=()=>reply('Check this contribution and submit the preview I approved to EonMakers for review. If any fixes are needed, show a revised preview and wait for my approval again.');
+let voice='en';
+function voiceName(lang) {
+  try { return new Intl.DisplayNames(['en'],{type:'language'}).of(lang)??lang; }
+  catch { return lang; }
+}
 let now = null, chosen = '', lang = 'en', size = 'phone';
 const SIZES = { phone: ['Phone', 812, 375], tall: ['Phone, upright', 375, 812], computer: ['Computer', 1280, 720] };
 const KINDS = { event: 'Event', film: 'Film', lab: 'Lab', game: 'Game', scene: 'Scene', term: 'Term', person: 'Person', place: 'Place' };
@@ -89,8 +116,9 @@ function card(i, w) {
 function quiz(d, w) {
   return part('Questions', (w.quiz ?? []).map((q, n) => el('div', {}, el('b', {}, q.q), el('ul', {}, q.options.map((o, k) => el('li', { className: k === d.quiz?.[n]?.answer ? 'answer' : '' }, k === d.quiz?.[n]?.answer ? `${o} ✓` : o))), q.explain ? el('p', {}, q.explain) : null)));
 }
+const playback = value => typeof value==='object' && value ? value[voice]??value.en??Object.values(value)[0] : value;
 function player(i, w) {
-  const d = i.data, path = pick(d.video);
+  const d = i.data, path = playback(d.video);
   if (!path) return d.youtube ? el('p', {}, 'Plays from YouTube: ', el('a', { href: `https://www.youtube.com/watch?v=${encodeURIComponent(pick(d.youtube))}`, target: '_blank', rel: 'noopener noreferrer' }, 'open it')) : away('No film yet');
   if (!file(i, path)?.here) return away('The film stays at EonMakers. Your change keeps it as it is');
   const note = el('p', { className: 'missing' });
@@ -99,11 +127,16 @@ function player(i, w) {
   v.onloadedmetadata = () => { if (d.seconds && Math.abs(v.duration - d.seconds) > 1.5) note.textContent = `The film is ${v.duration.toFixed(1)} seconds long, and item.json says ${d.seconds}.`; };
   v.onerror = () => { note.textContent = 'The browser cannot play this film. Use MP4 with H.264 and AAC.'; };
   const jump = (d.chapters ?? []).map((c, n) => el('button', { onclick: () => { v.currentTime = c.start; v.play(); } }, `${Math.floor(c.start / 60)}:${String(Math.floor(c.start % 60)).padStart(2, '0')} ${w.chapterTitles?.[n] ?? ''}`));
-  return el('div', {}, v, note, el('div', { className: 'bar' }, jump));
+  const children=(Array.isArray(d.children)?d.children:[]).map(id=>{
+    const child=now.items.find(c=>c.item===id);
+    if (!child) return el('span',{},String(id));
+    return el('button',{onclick:()=>{v.pause();chosen=id;show();}},child.words[lang]?.title??child.words.en?.title??id);
+  });
+  return el('div', {}, v, note, el('div', { className: 'bar' }, jump,children));
 }
 /** The page in a sealed frame, at the size of a real screen, made smaller to fit. */
 function played(i, w) {
-  const run = i.data.run ?? {}, path = pick(run.page);
+  const run = i.data.run ?? {}, path = playback(run.page);
   if (run.site) return [picture(i, i.data.cover, ''), el('p', {}, 'It opens code inside EonMakers, so only its picture and words are shown here.')];
   if (!path || !file(i, path)?.here) return [away(path ? `${path} is not in the folder` : 'No page yet')];
   const screen = el('div', { className: 'screen' }), frame = el('iframe', { title: w.title ?? i.item, src: address(i, path) });
@@ -127,6 +160,11 @@ function show() {
   if (!i) { box.replaceChildren(); return; }
   chosen = i.item;
   for (const b of $('items').children) b.ariaPressed = String(b.dataset.item === chosen);
+  const source=i.data?.video ?? i.data?.run?.page;
+  const voices=source && typeof source==='object'?Object.keys(source):[];
+  if(!voices.includes(voice)) voice='en';
+  $('voice-label').hidden=voices.length<2;
+  $('voice').replaceChildren(...voices.map(l=>el('option',{value:l,selected:l===voice},voiceName(l))));
   const d = i.data ?? {}, kind = i.item.split('/')[0], w = i.words[lang] ?? i.words.en ?? Object.values(i.words)[0] ?? {};
   const head = [el('div', { className: 'kind' }, `${KINDS[kind] ?? kind} · ${i.change}`), el('h2', {}, w.title ?? i.item), i.words[lang] ? null : el('p', { className: 'missing' }, `It has no words in ${lang} yet, so these are in another language.`)];
   const about = part('Belongs to', chips([...(d.about?.events ?? []), ...(d.about?.terms ?? [])])), play = ['lab', 'game', 'scene'].includes(kind);
@@ -145,6 +183,10 @@ function show() {
 
 async function look() {
   now = await (await fetch('/api/look')).json();
+  $('explanation').hidden=!now.buildNotes;
+  $('build-notes').textContent=now.buildNotes??'';
+  $('submit').disabled = now.problems.length > 0;
+  $('reply').textContent = '';
   $('folder').textContent = now.folder + (now.summary ? ` · ${now.summary}` : '');
   const langs = [...new Set(['en', ...now.items.flatMap((i) => Object.keys(i.words))])];
   if (!langs.includes(lang)) lang = 'en';
@@ -153,6 +195,7 @@ async function look() {
   $('items').replaceChildren(...now.items.map((i) => { const b = el('button', { onclick: () => { chosen = i.item; show(); } }, `${KINDS[i.item.split('/')[0]] ?? ''}: ${(i.words[lang] ?? i.words.en ?? {}).title || i.item.split('/')[1]}`); b.dataset.item = i.item; return b; }));
   show();
 }
+$('voice').onchange=e=>{voice=e.target.value;show();};
 $('lang').onchange = (e) => { lang = e.target.value; look(); };
 setInterval(async () => {
   try { const s = await (await fetch('/api/stamp')).json(); if (now && (s.stamp !== now.stamp || s.folder !== now.folder)) await look(); } catch { /* stopped, or the folder is being written */ }
