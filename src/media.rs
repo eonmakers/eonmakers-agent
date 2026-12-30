@@ -10,6 +10,20 @@ use std::time::Duration;
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Remote CPU task for an authorized builder or render admin. Members can use local FFmpeg and browser tools.
+    Cpu {
+        #[arg(value_parser = ["transcode","trim","join","thumbnail","audio","normalize","filmstrip","preview"])]
+        operation: String,
+        /// Media files, or one browser preview request in JSON
+        #[arg(required = true, num_args = 1..=8)]
+        files: Vec<PathBuf>,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        start: Option<f64>,
+        #[arg(long)]
+        duration: Option<f64>,
+    },
     /// Run a resumable project and collect results in completion order
     #[command(subcommand)]
     Batch(job::batch::Command),
@@ -355,6 +369,40 @@ pub fn run(command: Command) -> Result<()> {
             let input: Map<String, Value> = serde_json::from_slice(&data).map_err(|e|e.to_string())?;
             if run.seed.is_some() || run.model.is_some() {return Err("Motion takes a scene and output options only".into());}
             make("motion/render",Input(input),run)
+        }
+        Command::Cpu {operation,files,out,start,duration} => {
+            use base64::{Engine, engine::general_purpose::STANDARD};
+            use std::io::{Read, Write};
+            let preview = operation=="preview";
+            if (operation=="join" && files.len()<2) || (operation!="join" && files.len()!=1)
+                || (preview && (start.is_some() || duration.is_some()))
+                || start.is_some_and(|v| !(0.0..=3600.0).contains(&v))
+                || duration.is_some_and(|v| !(v>0.0 && v<=120.0)) {
+                return Err("Check CPU file count and time range".into());
+            }
+            if out.exists() { return Err("Choose a new output path".into()); }
+            let mut left = if preview { 6 * 1024 * 1024 } else { 32 * 1024 * 1024 };
+            let mut encoded = Vec::new();
+            let mut request = Value::Null;
+            for path in files {
+                let file = std::fs::File::open(path).map_err(|e|e.to_string())?;
+                let mut data = Vec::new();
+                file.take(left+1).read_to_end(&mut data).map_err(|e|e.to_string())?;
+                if data.is_empty() || data.len() as u64 > left {return Err("Empty file or CPU upload limit exceeded".into());}
+                left -= data.len() as u64;
+                if preview {request=serde_json::from_slice(&data).map_err(|e|e.to_string())?;}
+                else {encoded.push(STANDARD.encode(data));}
+            }
+            if !preview {
+                request=json!({"op":operation,"files":encoded});
+                if let Some(v)=start { request["start"]=json!(v); }
+                if let Some(v)=duration { request["duration"]=json!(v); }
+            }
+            let data=api()?.cpu(preview,&request)?;
+            let mut file=std::fs::File::create_new(&out).map_err(|e|e.to_string())?;
+            file.write_all(&data).map_err(|e|e.to_string())?;
+            println!("{}",out.display());
+            Ok(())
         }
         Command::Batch(command) => job::batch::run(command),
         Command::Build { request, key } => {

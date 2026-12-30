@@ -78,6 +78,31 @@ impl Api {
         self.json(Method::POST, &format!("queue/{model}"), Some(input), Some(key))
     }
 
+    pub fn cpu(&self, preview:bool, input:&Value) -> Result<Vec<u8>> {
+        let route=if preview {"cpu/preview"} else {"cpu/media"};
+        let key=random_hex(16)?;
+        let submitted=self.json(Method::POST,route,Some(input),Some(&key))?;
+        let id=text(&submitted,"id")?;
+        if id.len()!=36 || !id.bytes().all(|c| c.is_ascii_hexdigit() || c==b'-') {
+            return Err("Invalid CPU task id".into());
+        }
+        let path=format!("cpu/{id}");
+        let result=(|| {
+            let deadline=std::time::Instant::now()+Duration::from_secs(540);
+            while std::time::Instant::now()<deadline {
+                let mut reply=retry(|| self.send(&Method::GET,&path,&[],&[]))?;
+                match reply.status().as_u16() {
+                    202 => sleep(Duration::from_millis(1500)),
+                    200 => return reply.body_mut().with_config().limit(UPLOAD_LIMIT).read_to_vec().map_err(|e|e.to_string()),
+                    _ => return Err("Unexpected CPU response".to_string()),
+                }
+            }
+            Err("CPU task timed out".to_string())
+        })();
+        let _=self.delete(&path);
+        result
+    }
+
     pub fn build_scene(&self, input: &Value, key:&str) -> Result<Value> {
         Ok(self.json(Method::POST, "blender/build", Some(input), Some(key))?)
     }
@@ -112,6 +137,12 @@ impl Api {
         let status = response.status().as_u16();
         if (200..300).contains(&status) {
             return Ok(response);
+        }
+        if route.starts_with("cpu/") && status==404 {
+            return Err(Failure::Final("CPU task unavailable or expired. Submit again to retry.".into()));
+        }
+        if route.starts_with("cpu/") && status==403 {
+            return Err(Failure::Final("Remote CPU requires an active builder or render admin. Use local FFmpeg or browser tools.".into()));
         }
         let wait = response.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse().ok());
         let answer: Value = response.body_mut().with_config().limit(64 * 1024).read_to_vec().ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();

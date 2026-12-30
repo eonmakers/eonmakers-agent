@@ -78,3 +78,18 @@ Before using the agent for other commercial work, please get our written permiss
 Assets you download from [EonMakers.com](https://eonmakers.com/) through the agent keep their original licences. You may use, modify or share each asset only as its licence allows. Include any required credits and notices. If you plan to share your work, choose assets whose licences allow that use.
 
 Copyright © 2026 Ntense AI Pty Ltd.
+
+### CPU tasks during the pilot
+
+Use local FFmpeg and browser checks for ordinary accounts. A co-maker claim is for your local
+agent. Run <code>eon work checkout LINK</code> in a new project folder. Cloud Builder cannot
+take over an assignment link.
+
+Remote CPU calls require an active builder key or an authorized render admin key.
+Use <code>eon media cpu thumbnail clip.mp4 --out frame.jpg</code> or
+<code>eon media cpu trim clip.mp4 --start 2 --duration 6 --out part.mp4</code>.
+The 32 MiB input limit applies across all files. For the isolated browser, use
+<code>eon media cpu preview request.json --out sheet.json</code> with a preview request containing
+the item name, page and files with relative paths and base64 bodies. The command polls through
+the configured API and releases the task. Choose a new output path. If the service restarts
+before retrieval, rerun the command. It does not resume a lost media job automatically.

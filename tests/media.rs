@@ -236,3 +236,23 @@ fn a_dry_run_sends_nothing() {
     assert_eq!(shown["input"]["text"], "Hello.");
     assert!(!place.path("lines").exists());
 }
+
+#[test]
+fn cpu_uses_scoped_routes_and_releases_the_task() {
+    let place=Place::new("cpu");
+    place.write("in.mp4","test");
+    let service=Service::new(|seen,_| match seen.method.as_str(){
+        "POST"=>Ok(answer(202,json!({"id":"00000000-0000-4000-8000-000000000001"}))),
+        "GET"=>Ok(answer(200,json!({"test":true}))),
+        "DELETE"=>Ok(answer(200,json!({"released":true}))),
+        _=>Err(())
+    });
+    place.with(&service,&["media","cpu","thumbnail","in.mp4","--out","new.jpg"]).good();
+    let sent=&service.all("POST","/cpu/media")[0];
+    assert_eq!(sent.json(),json!({"op":"thumbnail","files":["dGVzdA=="]}));
+    assert!(sent.headers.contains_key("idempotency-key"));
+    assert_eq!(service.count("DELETE","/cpu/"),1);
+    let denied=Service::new(|_,_|Ok(answer(403,json!({}))));
+    place.with(&denied,&["media","cpu","thumbnail","in.mp4","--out","other.jpg"]).bad("local FFmpeg");
+    assert!(!place.path("other.jpg").exists());
+}
