@@ -3,7 +3,7 @@
 | Need | Command | Guide |
 |---|---|---|
 | A video clip with its own sound | `eon media video` | `video` |
-| A picture, when you have no image tool | `eon media image` | `image` |
+| A local picture or edit | Codex CLI → agy CLI → FLUX API (`eon media image`) | `image` |
 | A spoken line | `eon media speech` | `speech` |
 | A song or score | `eon media music` | `music` |
 | A sound effect or ambience | `eon media sound` | `sound` |
@@ -22,6 +22,8 @@ eon media fetch shots/shot-03 shots/shot-04
 - **Stopping the command does not stop the request.** Use `cancel`.
 - **Limits and usual values** come from `eon media models ntense/video` and the like. Leave an option out to get the usual value.
 - **Other models:** `eon media models` lists them. Use `--model NAME`, or `eon media run NAME --set input=value --file input=path`. Do not swap a model the user asked for. Say when it is unavailable.
+
+For pictures, read `eon guide image` before selecting a tool. An explicit tool or model choice overrides the default order. Never silently substitute another provider.
 
 ## Before you call it done
 

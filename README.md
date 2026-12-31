@@ -34,6 +34,10 @@ NTENSE_API_KEY=replace-with-your-own-key
 
 Use a private, ignored file. Remove both settings to return to the saved login. Run `eon media models` to check access without requesting a render.
 
+## Local pictures
+
+For a new image or edit, the local assistant follows `eon guide image`. It tries Codex CLI first, agy CLI second and the FLUX API last. An explicit tool or model choice overrides the default. If that choice is unavailable, the assistant reports it and waits. The assistant checks for a usable output before continuing. The direct `eon media image` command requests the API and can spend credits. Use `--dry-run` to inspect that request offline.
+
 ## Source code
 
 This repository contains the EonMakers AI Agent source code, setup instructions and examples.

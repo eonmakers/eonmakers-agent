@@ -1,12 +1,20 @@
 # Pictures
 
-## Which tool
+## Choose a tool on the local computer
 
-1. **Your own image tool first**, if you have one.
-2. **Then `codex` or `agy` on this computer.** Look with `codex --version` and `agy --version`. Ask one of them to make the picture and save it at a path you name, with your reference pictures attached.
-3. **Only when neither can make pictures**, use `eon media image`. If it answers "not found", the service has no picture model now. Tell the user, and do not put another kind of picture in its place without asking.
+If the creator names a tool or model, use only that choice. If unavailable, tell them and wait for their decision. Apply the following default only when no preference was given, including for edits, covers, textures and film references.
 
-A user's choice of tool comes before this order. The writing advice below is for `eon media image`.
+1. **Codex CLI** (`codex`). In a Codex CLI session, use its image tool directly. Never start another copy of the same agent for this step.
+2. **agy CLI** (`agy`). Use its image tool next if Codex lacks image support, is unavailable or has reached a usage limit.
+3. **FLUX API** (`eon media image`, model `ntense/image`). Under the default order, use it only when neither CLI can do the job. Check `eon auth-status` and `eon media models ntense/image`. If unavailable, tell the creator.
+
+Give each tool the requested size, prompt, ordered reference pictures and destination. Use only approved tools and inputs. Keep the same privacy and credit permissions across attempts. Before sending private references or spending credits, confirm the scope is approved. A local CLI can use a hosted model.
+
+Check the saved image and stop on success. Stop on a refusal, cancellation or uncertain job status. Check for an existing result before retrying. Never switch tools to bypass a restriction. In Cloud Builder follow the worker's own instructions.
+
+## FLUX API examples
+
+These commands explicitly use the API. The writing advice below is for FLUX.
 
 ```sh
 eon media image --prompt-file art/market.txt --size 1280x720 --out art/market

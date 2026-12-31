@@ -7,12 +7,10 @@ description: Handle co-build links. Make films, explainers, lessons, labs, brows
 
 For a co-build link, follow `eon guide work`. Run `eon work checkout LINK`, build, check and preview automatically. Get approval before submitting.
 
-Read only what you need.
+Run `eon guide` and read the relevant topic. Read `media` before making media, `library` before 3D models and `work` before submission. Use `--help` for options and `eon media models MODEL` for limits.
 
-1. Run `eon guide` to see the topics.
-2. Read the relevant guide: `film`, `motion` (explainers), `lesson`, `lab`, `game`, `character`, `model` or `cut`. Before making media, read `media` once, for pictures `image`, and before a 3D model, `library`. To send work to EonMakers: `work`.
-3. `--help` gives any command's options, and `eon media models MODEL` a model's limits.
+For local pictures and edits, follow `eon guide image`. Honor an explicit tool or model without substitution. Otherwise try Codex CLI, agy CLI, then FLUX API. Stop on success. Get approval before spending credits or uploading private files.
 
-Some commands open a page in the user's browser. Run the command again to show it. It reuses the page that is running, so never start another or change the port unless the user asks. Stop it with `eon web stop` when they have finished.
+Repeat a browser command to reopen its page. Never start another or change the port unless asked. Stop it with `eon web stop` when they have finished.
 
 For setup, ask the user to install `eon` and run `eon login` privately. Only the user may approve key creation. Never request, read or share a key.

@@ -5,7 +5,7 @@ use crate::Result;
 pub const GUIDES: &[(&str, &str, &str)] = &[
     ("remote", "private motion rendering and Blender builds", include_str!("../guides/remote.md")),
     ("media", "making, following and saving media; read first", include_str!("../guides/media.md")),
-    ("image", "pictures: which tool to use, writing a prompt, edits with up to four pictures", include_str!("../guides/image.md")),
+    ("image", "local pictures and edits: Codex CLI, then agy CLI, then FLUX API", include_str!("../guides/image.md")),
     ("video", "writing a video prompt with references, speech and sound", include_str!("../guides/video.md")),
     ("character", "build or refine a rigged 3D character", include_str!("../guides/character.md")),
     ("person", "keeping a person the same in every clip", include_str!("../guides/person.md")),

@@ -64,7 +64,7 @@ pub enum Command {
         #[command(flatten)]
         run: Run,
     },
-    /// Make a picture, or edit up to four. For when you have no image tool of your own
+    /// Use the image API directly (default FLUX). For local tool selection read eon guide image
     Image {
         #[command(flatten)]
         prompt: Prompt,

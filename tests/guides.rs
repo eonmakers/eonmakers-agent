@@ -81,3 +81,28 @@ fn guides_stay_short_and_point_to_each_other() {
         }
     }
 }
+
+#[test]
+fn local_image_order_and_explicit_choice_are_consistent() {
+    let place = Place::new("image-order");
+    let image = place.eon(&["guide", "image"]).good();
+    let media = place.eon(&["guide", "media"]).good();
+    let topics = place.eon(&["guide"]).good();
+    place.eon(&["skills", "install", "--agent", "codex"]).good();
+    let skill = place.read(".agents/skills/eonmakers/SKILL.md");
+    for text in [&image, &media, &topics, &skill] {
+        let codex = text.find("Codex CLI").unwrap();
+        let agy = text.find("agy CLI").unwrap();
+        let flux = text.find("FLUX API").unwrap();
+        assert!(codex < agy && agy < flux, "{text}");
+    }
+    assert!(skill.contains("explicit tool or model without substitution"));
+    assert!(image.contains("use only that choice") && image.contains("wait for their decision"));
+    assert!(image.contains("stop on success") && image.contains("ntense/image"));
+    let request = place.eon(&["media", "image", "--prompt", "A boat", "--out", "boat", "--dry-run"]).good();
+    let body: serde_json::Value = serde_json::from_str(&request).unwrap();
+    assert_eq!(body["model"], "ntense/image");
+    let explicit = place.eon(&["media", "image", "--prompt", "A boat", "--out", "boat", "--model", "custom/image", "--dry-run"]).good();
+    let body: serde_json::Value = serde_json::from_str(&explicit).unwrap();
+    assert_eq!(body["model"], "custom/image");
+}
