@@ -127,3 +127,33 @@ fn bad_server_checksum_is_never_acknowledged() {
     place.with(&service, RUN).bad("need attention");
     assert_eq!(service.count("PUT", "/received"), 0);
 }
+
+#[test]
+fn local_narration_leaves_room_for_a_separate_render_and_resumes() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let place = Place::new("narration-room");
+    let active = AtomicUsize::new(0);
+    let service = Service::new(move |s, n| {
+        if s.method == "POST" && s.path.contains("/queue/") {
+            if active.fetch_add(1, SeqCst) >= 3 {
+                return Ok(answer(429, json!({"type":"rate_limited","detail":"All four slots filled"})));
+            }
+            return Ok(answer(200, json!({"response_url":format!("queue/ntense/media/requests/line{n}")})));
+        }
+        if s.path.contains("status_ids=") {
+            let ids = s.path.split('=').next_back().unwrap();
+            let items: Vec<_> = ids.split(',').map(|id| json!({"request_id":id,"status":"COMPLETED"})).collect();
+            return Ok(answer(200, json!({"items":items})));
+        }
+        if s.path.ends_with("/received") {
+            active.fetch_sub(1, SeqCst);
+        }
+        Err(())
+    });
+    let jobs: Vec<_> = (0..7).map(|n| json!({"id":format!("line{n}"),"model":"ntense/speech/voice-clone","input":{"text":format!("Line {n}")}})).collect();
+    place.write("test.json", json!({"poll_seconds":1,"jobs":jobs}).to_string());
+    place.with(&service, RUN).good();
+    place.with(&service, RUN).good();
+    assert_eq!(service.count("POST", "/queue/"), 7);
+    assert_eq!(service.count("PUT", "/received"), 7);
+}

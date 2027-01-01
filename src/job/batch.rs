@@ -35,7 +35,9 @@ impl Default for Plan {
             jobs: vec![],
             downloads: 4,
             window_seconds: 1440,
-            max_pending: 96,
+            // A local account allows four active jobs across processes. Leave
+            // one for a separate render while the narration batch is running.
+            max_pending: if std::env::var_os("NTENSE_BUILDER_SOCKET").is_some() { 96 } else { 3 },
             poll_seconds: 3,
             wait_minutes: 120,
         }
@@ -367,6 +369,14 @@ pub fn prefetch<'a>(
 fn drive(api: &Api, list: Vec<Entry>, plan: &Plan, folder: Option<&Path>) -> Result<()> {
     let total = list.len();
     let mut queue = VecDeque::from(list);
+    // On resume, collect admitted work before competing for the same slots.
+    // A rejected attempt can also have a record, but has no request yet.
+    if std::env::var_os("NTENSE_BUILDER_SOCKET").is_none() && total > plan.max_pending {
+        queue.make_contiguous().sort_by_cached_key(|e| {
+            !(e.spec.is_some() && e.path.is_file() && load(&e.path).is_ok_and(|job|
+                job.request.is_some() && job.output.is_none() && job.ended.is_none()))
+        });
+    }
     let mut pending: Vec<Pending> = vec![];
     let mut ready: VecDeque<(Entry, Job)> = VecDeque::new();
     let (tx, rx) = mpsc::channel();

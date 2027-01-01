@@ -50,4 +50,4 @@ eon media batch status scenes.json
 
 Use `--background` on the run command to keep working locally. In the cloud run it in the foreground. Let the program handle polling and downloads. Read `scenes.media/summary.json` when you need a result, then use the file paths in `results.json`. Check the batch log if a background process exits early. Rerun the same plan after a disconnection. Unchanged cues reuse their saved records. Check the files before final use. Keep the project and its records private.
 
-Higher priority runs first. A sound with `retry_silent` may use one additional paid attempt on a confirmed silent result. An explicit seed always prevents that retry. To request a deliberate new take, change the ID or seed.
+Local batches normally keep up to three requests in flight, leaving one account slot for a separate job. On resume, collect already accepted jobs first. Higher priority runs first among new jobs. A sound with `retry_silent` may use one additional paid attempt on a confirmed silent result. An explicit seed always prevents that retry. To request a deliberate new take, change the ID or seed.
