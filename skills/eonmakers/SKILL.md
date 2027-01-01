@@ -1,11 +1,11 @@
 ---
 name: eonmakers
-description: Handle co-build links. Make films, explainers, lessons, labs, browser games, 3D models, clips, pictures, speech, music and sound effects, and cut videos with eon.
+description: Open EonMakers.com links. Make films, explainers, lessons, labs, browser games, 3D models, clips, pictures, speech, music and sound effects, and cut videos with eon.
 ---
 
 # EonMakers
 
-For a co-build link, follow `eon guide work`. Get approval before submitting.
+For a link from EonMakers.com, follow `eon guide link`. Get approval before submitting.
 
 Read `eon guide start` first. Lead in plain words. After each plan, preview or mockup offer two or three numbered next steps and wait. Offer to submit finished work.
 

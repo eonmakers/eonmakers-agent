@@ -270,3 +270,75 @@ fn checkout_requires_a_bound_link_and_preserves_inputs() {
     place.with(&service,&["work","sync","job"]).good();
     place.with(&service,&["work","checkout",&link,"--out","job"]).bad("new folder");
 }
+
+#[test]
+fn a_project_from_the_dashboard_is_told_about_and_given_up() {
+    let (place, id) = (Place::new("project"), "12345678-aaaa-4bbb-8000-123456789abc");
+    let service = Service::new(move |seen, _| match (seen.method.as_str(), seen.path.as_str()) {
+        ("GET", path) if path == format!("/v1/contributions/projects/{id}") => Ok(answer(200, json!({ "id": id, "title": "潮汐", "brief": "A tide pool at night.", "kind": null }))),
+        ("PUT" | "DELETE", path) if path.starts_with("/v1/contributions/projects/") => Ok(answer(200, json!({ "ok": true }))),
+        _ => Err(()),
+    });
+    place.with(&service, &["work", "checkout", &format!("https://example.org/contribute/{id}")]).bad("dashboard");
+    place.with(&service, &["work", "checkout", "https://eonmakers.com/contribute/../keys"]).bad("not a contribution's id");
+    place.with(&service, &["work", "checkout", &format!("https://eonmakers.com/contribute/{id}")]).good();
+    let folder = "eonmakers-contributions/new-project";
+    let c: Value = serde_json::from_str(&place.read(&format!("{folder}/contribution.json"))).unwrap();
+    assert_eq!((&c["project"], &c["items"]), (&json!(id), &json!([])));
+    assert!(place.read(&format!("{folder}/brief.json")).contains("tide pool"));
+    place.eon(&["work", "new", folder, "lab", "tide-pool"]).good();
+    place.with(&service, &["work", "progress", folder, "The water moves. Next is the sound."]).good();
+    let put = service.all("PUT", id)[0].json();
+    assert_eq!(put, json!({ "title": "潮汐", "kind": "lab", "note": "The water moves. Next is the sound." }));
+    place.with(&service, &["work", "progress", folder, &"x".repeat(301)]).bad("300");
+    assert!(place.with(&service, &["work", "give-up", folder]).good().contains("still there"));
+    assert_eq!(service.count("DELETE", id), 1);
+    assert!(place.read(&format!("{folder}/brief.json")).contains("tide pool"));
+
+    // One that began in the AI app gets its place on the dashboard the first time, and keeps it.
+    lab(&place);
+    place.with(&service, &["work", "give-up", "tides"]).bad("only on this computer");
+    for _ in 0..2 { place.with(&service, &["work", "progress", "tides", "The dial turns."]).good(); }
+    let c: Value = serde_json::from_str(&place.read("tides/contribution.json")).unwrap();
+    let own = c["project"].as_str().unwrap().to_string();
+    assert_eq!(service.count("PUT", &own), 2);
+    assert_eq!(service.all("PUT", &own)[0].json()["title"], "Tide clock");
+    let seen = Arc::new(Mutex::new(Value::Null));
+    let body = seen.clone();
+    let service = Service::new(move |seen, _| match (seen.method.as_str(), seen.path.as_str()) {
+        ("POST", "/v1/contributions") => { *body.lock().unwrap() = seen.json(); Ok(answer(201, json!({ "missing": [] }))) }
+        ("POST", _) => Ok(answer(200, json!({ "status": "in_review" }))),
+        _ => Err(()),
+    });
+    place.with(&service, &["work", "submit", "tides"]).good();
+    let sent = seen.lock().unwrap().clone();
+    assert_eq!((&sent["project"], &sent["contribution"]["project"]), (&json!(own), &Value::Null));
+}
+
+#[test]
+fn a_cloud_agent_project_goes_on_here() {
+    let (place, id) = (Place::new("cloud"), "12345678-aaaa-4bbb-8000-123456789abc");
+    let service = Service::new(move |seen, _| match (seen.method.as_str(), seen.path.as_str()) {
+        ("GET", path) if path == format!("/v1/contributions/cloud/{id}") => Ok(answer(200, json!({
+            "id": id, "title": "Shadow clock", "kind": "lab", "language": "en", "context": { "eventId": null, "videoId": null, "gameId": null, "labId": null },
+            "instructions": ["Make a shadow clock."], "summary": "A clock that shows the shadow.", "buildSteps": ["html", "test-browser"],
+            "changes": [{ "item": "lab/shadow-clock", "change": "new" }],
+            "items": [{ "item": "lab/shadow-clock", "data": { "format": 1, "kind": "lab", "id": "shadow-clock", "about": { "terms": ["time"] }, "run": { "page": "page/index.html" }, "cover": "media/cover.webp" },
+                "words": { "en": { "title": "Shadow clock" }, "es": { "title": "Reloj" }, "pt-BR": { "title": "R" }, "id": { "title": "J" }, "hi": { "title": "G" }, "zh-Hans": { "title": "S" }, "zh-Hant": { "title": "S" } },
+                "files": { "files": [
+                    { "path": "page/index.html", "role": "finished", "sha256": sha("page"), "bytes": 4, "maker": "me", "source": "made", "licence": "own", "share": true },
+                    { "path": "media/cover.webp", "role": "finished", "sha256": sha("cover"), "bytes": 5, "maker": "me", "source": "made", "licence": "own", "share": true }] } }] }))),
+        ("GET", path) if path.ends_with(&sha("page")) => Ok(Some((200, vec![], b"page".to_vec()))),
+        ("GET", path) if path.ends_with(&sha("cover")) => Ok(Some((200, vec![], b"cover".to_vec()))),
+        ("PUT", path) if path.starts_with("/v1/contributions/projects/") => Ok(answer(200, json!({ "ok": true }))),
+        _ => Err(()),
+    });
+    place.with(&service, &["work", "checkout", &format!("https://eonmakers.com/ai-agent/?thread={id}")]).good();
+    let folder = "eonmakers-contributions/shadow-clock";
+    assert_eq!(place.read(&format!("{folder}/items/lab/shadow-clock/page/index.html")), "page");
+    place.eon(&["work", "check", folder]).good();
+    let c: Value = serde_json::from_str(&place.read(&format!("{folder}/contribution.json"))).unwrap();
+    assert_ne!(c["project"], id, "a project of its own, so the Cloud Agent one stays as it is");
+    let put = service.all("PUT", c["project"].as_str().unwrap());
+    assert_eq!((put.len(), put[0].json()), (1, json!({ "title": "Shadow clock", "kind": "lab" })));
+}

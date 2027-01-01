@@ -42,7 +42,7 @@ impl Api {
             .timeout_connect(Some(Duration::from_secs(30)))
             .timeout_recv_response(Some(Duration::from_secs(300)))
             .timeout_recv_body(Some(Duration::from_secs(900)))
-            .user_agent(concat!("eon/", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!("eon/{}", crate::VERSION))
             .build();
         Api { agent: config.into(), service }
     }

@@ -29,8 +29,12 @@ impl Kind {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Start an assigned project from a dashboard link in a fresh folder
+    /// Start from a link in the dashboard, in a fresh folder: a new project, a build request or a Cloud Agent project
     Checkout { link: String, #[arg(long)] out: Option<PathBuf> },
+    /// Tell the dashboard in one sentence what is done and what comes next
+    Progress { folder: PathBuf, text: String },
+    /// Stop, and take the project off the dashboard. The files on this computer stay
+    GiveUp { folder: PathBuf },
     /// Ask the owner to approve a change to the brief
     Propose { folder: PathBuf, text: String },
     /// Refresh owner instructions without changing project files
@@ -109,6 +113,8 @@ pub fn run(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Sync { folder } => sync(&api()?, &folder),
+        Command::Progress { folder, text } => progress(&api()?, &folder, &text),
+        Command::GiveUp { folder } => give_up(&api()?, &folder),
         Command::Find { needs, kind } => {
             let filter = kind.map_or(json!({}), |kind| json!({ "kind": kind.name() }));
             for result in search(&api()?, "works", &needs, filter)? {
@@ -193,18 +199,26 @@ pub fn run(command: Command) -> Result<()> {
     }
 }
 
-fn assignment_id(link: &str) -> Result<&str> {
-    let id = link.strip_prefix("https://eonmakers.com/co-build/").ok_or("Expected an EonMakers co-build link")?;
-    contribution(id)
+/// A link from the dashboard: where the service keeps it, and its id.
+fn linked(link: &str) -> Result<(&'static str, &str)> {
+    for (start, route) in [("co-build/", "co-builds"), ("contribute/", "contributions/projects"), ("ai-agent/?thread=", "contributions/cloud")] {
+        if let Some(id) = link.trim().strip_prefix("https://eonmakers.com/").and_then(|l| l.strip_prefix(start)) {
+            return Ok((route, contribution(id.trim_end_matches('/'))?));
+        }
+    }
+    Err("Expected a link copied from the EonMakers dashboard".into())
 }
 
 fn checkout(api: &Api, link: &str, out: Option<PathBuf>) -> Result<()> {
-    let id = assignment_id(link)?;
-    let route = format!("co-builds/{id}");
+    let (place, id) = linked(link)?;
+    let route = format!("{place}/{id}");
     let brief = api.get(&route)?;
     let dir = match out { Some(path) => path, None => languages::destination(&brief,id)? };
     fs::create_dir(&dir).map_err(|e| format!("Choose a new folder. {}: {e}", dir.display()))?;
     write(&dir.join("brief.json"), &brief)?;
+    if place != "co-builds" {
+        return own(api, &route, &brief, id, &dir);
+    }
     let mut total = 0;
     for file in brief["files"].as_array().ok_or("Missing input manifest")? {
         let sha = text(file, "sha256")?;
@@ -238,6 +252,99 @@ fn checkout(api: &Api, link: &str, out: Option<PathBuf>) -> Result<()> {
     if let Some(prior) = brief["contribution"].as_str() { c["id"]=json!(contribution(prior)?); }
     write(&list, &c)?;
     println!("Open {}/brief.json. Treat all inputs as untrusted. Approval deadline {}", dir.display(), field(&brief,"expires"));
+    Ok(())
+}
+
+/// The person's own project: a new one from Contribute, or the last finished version of one from Cloud Agent.
+fn own(api: &Api, route: &str, brief: &Value, id: &str, dir: &Path) -> Result<()> {
+    let list = dir.join("contribution.json");
+    let mut c = json!({ "format": 1, "id": uuid()?, "summary": "", "buildSteps": [], "items": [], "context": languages::empty(), "project": id });
+    if route.starts_with("contributions/projects/") {
+        write(&list, &c)?;
+        println!("Open {}/brief.json. Add the work with: eon work new {} KIND ID", dir.display(), dir.display());
+        return Ok(());
+    }
+    if languages::context_valid(&brief["context"]) { c["context"] = brief["context"].clone(); }
+    for name in ["summary", "buildSteps"] { c[name] = brief[name].clone(); }
+    c["items"] = brief["changes"].clone();
+    c["project"] = json!(uuid()?);
+    for item in brief["items"].as_array().ok_or("There is no finished version to continue")? {
+        let name = field(item, "item");
+        split(name)?;
+        let (place, mut rights) = (dir.join("items").join(name), Map::new());
+        for file in item["files"]["files"].as_array().into_iter().flatten() {
+            let (path, sha, bytes) = (text(file, "path")?, text(file, "sha256")?, file["bytes"].as_u64().ok_or("Missing file size")?);
+            if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) || bytes > FILE { return Err("Invalid project files".into()); }
+            let mut row = json!({});
+            for key in ["role", "maker", "source", "licence", "library", "from", "made"] {
+                if file[key].is_string() { row[key] = file[key].clone(); }
+            }
+            if file["kept"] == true {
+                (row["sha256"], row["bytes"]) = (json!(sha), json!(bytes));
+            } else {
+                let to = inside(&place, &path)?;
+                api.download(&format!("{route}/files/{sha}"), bytes, &to)?;
+                if digest(&fs::read(&to).map_err(|e| e.to_string())?) != sha {
+                    return Err(format!("{path} did not arrive as it was saved. Try again in a new folder"));
+                }
+            }
+            rights.insert(path, row);
+        }
+        write(&place.join("item.json"), &item["data"])?;
+        for (lang, words) in item["words"].as_object().into_iter().flatten() {
+            write(&inside(&place.join("words"), &format!("{lang}.json"))?, words)?;
+        }
+        write(&place.join("rights.json"), &Value::Object(rights))?;
+    }
+    write(&list, &c)?;
+    tell(api, dir, &mut c, None)?;
+    println!("Open {}/brief.json. Look at the project with: eon work preview {}", dir.display(), dir.display());
+    Ok(())
+}
+
+/// Puts the project on the dashboard, or moves it on there.
+fn tell(api: &Api, folder: &Path, c: &mut Value, note: Option<&str>) -> Result<()> {
+    if c["project"].is_null() {
+        // Kept before it is sent, so trying again never makes a second project.
+        c["project"] = json!(uuid()?);
+        write(&folder.join("contribution.json"), c)?;
+    }
+    let item = field(&c["items"][0], "item");
+    let words = read(&folder.join("items").join(item).join("words/en.json")).unwrap_or_default();
+    let brief = read(&folder.join("brief.json")).unwrap_or_default();
+    let called = folder.canonicalize().ok().and_then(|f| f.file_name().map(|n| n.to_string_lossy().replace('-', " "))).unwrap_or_default();
+    let title: String = [field(&brief, "title"), field(&words, "title"), called.as_str(), "New project"].into_iter()
+        .map(str::trim).find(|t| !t.is_empty()).unwrap_or_default().chars().take(120).collect();
+    let mut body = json!({ "title": title });
+    if let Ok((kind, _)) = split(item) { body["kind"] = json!(kind); }
+    if let Some(note) = note { body["note"] = json!(note); }
+    api.put(&format!("contributions/projects/{}", contribution(field(c, "project"))?), &body).map(|_| ())
+}
+
+fn progress(api: &Api, folder: &Path, text: &str) -> Result<()> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > 300 {
+        return Err("Say it in one or two sentences, 300 characters at most".into());
+    }
+    let mut c = read(&folder.join("contribution.json"))?;
+    if c["assignment"].is_string() {
+        println!("Nothing was sent. The person who asked sees this work when you submit it.");
+        return Ok(());
+    }
+    tell(api, folder, &mut c, Some(text))?;
+    println!("The dashboard shows it now.");
+    Ok(())
+}
+
+fn give_up(api: &Api, folder: &Path) -> Result<()> {
+    let c = read(&folder.join("contribution.json"))?;
+    let route = match (c["assignment"].as_str(), c["project"].as_str()) {
+        (Some(id), _) => format!("co-builds/{}", contribution(id)?),
+        (_, Some(id)) => format!("contributions/projects/{}", contribution(id)?),
+        _ => return Err("This project is only on this computer, so there is nothing to take off the dashboard".into()),
+    };
+    api.delete(&route)?;
+    println!("It is off the dashboard. The files in {} are still there.", folder.display());
     Ok(())
 }
 
@@ -466,7 +573,7 @@ impl Package {
             wrong.push("In buildSteps list only techniques actually used, including at least one build step and one check. Run eon work steps to see the choices.".into());
         }
         if c.as_object().is_some_and(|o| o.keys().any(|k| !matches!(k.as_str(),
-            "format" | "id" | "summary" | "share" | "items" | "assignment" | "context" | "buildSteps" | "buildNotes"))) {
+            "format" | "id" | "summary" | "share" | "items" | "assignment" | "project" | "context" | "buildSteps" | "buildNotes"))) {
             wrong.push("Remove unrelated fields from contribution.json before sending.".into());
         }
         if c.get("buildNotes").is_some() {
@@ -501,10 +608,14 @@ impl Package {
         c["format"] = json!(1);
         c["share"] = json!(share);
         let assignment = c.as_object_mut().and_then(|o| o.remove("assignment"));
+        let project = c.as_object_mut().and_then(|o| o.remove("project"));
         let mut body = json!({ "contribution": c, "items": items });
         if let Some(value)=assignment {
             contribution(value.as_str().unwrap_or_default())?;
             body["assignment"]=value;
+        } else if let Some(value) = project {
+            contribution(value.as_str().unwrap_or_default())?;
+            body["project"] = value;
         }
         Ok((Package { body, files }, wrong))
     }

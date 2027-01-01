@@ -201,11 +201,15 @@ eon work status
 
 Read `eon guide work` for the folder, the files allowed and the standards. By default, other makers may reuse the source of what you send. `--private-source` keeps the source private. `--no-share` sends the finished files only.
 
-To take on a request from another member, use the link from your dashboard in a new project folder:
+Your dashboard gives you a link for each new project, build request and Cloud Agent project. Open it in a project folder:
 
 ```sh
 eon work checkout LINK
+eon work progress FOLDER "The model is ready. Next is the sound."
+eon work give-up FOLDER
 ```
+
+`progress` shows your last step in Projects. `give-up` takes the project off the dashboard, or frees a request for someone else. It leaves your files alone.
 
 In `contribution.json`, set `buildSteps` to the steps you used, in order. Include at least one technique and one check. For example, `["blender", "blender-render", "ffmpeg", "test-playback"]` describes an animation rendered in Blender, encoded in FFmpeg and checked by playing it back. The dashboard explains each step using fixed text. `eon work steps` lists them all.
 

@@ -31,8 +31,11 @@ use std::process::ExitCode;
 /// Errors are written for the person or agent running the command.
 pub type Result<T> = std::result::Result<T, String>;
 
+/// What was released, also on a beta.
+pub const VERSION: &str = match option_env!("EON_BUILD_VERSION") { Some(version) => version, None => env!("CARGO_PKG_VERSION") };
+
 #[derive(Parser)]
-#[command(name = "eon", version = option_env!("EON_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")), about = "Make educational films, games and labs with your AI agent")]
+#[command(name = "eon", version = VERSION, about = "Make educational films, games and labs with your AI agent")]
 struct Cli {
     #[command(subcommand)]
     command: Command,

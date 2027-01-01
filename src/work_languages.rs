@@ -51,7 +51,8 @@ pub fn destination(brief: &Value, id: &str) -> Result<PathBuf> {
     let fallback = match field(brief, "kind") {
         "game" => "new-game",
         "lab" => "new-lab",
-        _ => "new-film",
+        "film" => "new-film",
+        _ => "new-project",
     };
     let name = if slug.bytes().any(|b| b.is_ascii_alphabetic()) {
         slug

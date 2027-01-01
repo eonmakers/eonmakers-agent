@@ -36,6 +36,7 @@ pub const GUIDES: &[(&str, &str, &str)] = &[
     ("model", "a 3D model of a real thing, measured from a video or photos", include_str!("../guides/model.md")),
     ("library", "finished models, textures and sounds to use again; read before making a 3D model", include_str!("../guides/library.md")),
     ("work", "sending a film, lab, game or idea to EonMakers", include_str!("../guides/work.md")),
+    ("link", "a link from EonMakers.com: a new project, a build request or a Cloud Agent project", include_str!("../guides/link.md")),
     ("cut", "letting the user delete parts of a video by hand", include_str!("../guides/cut.md")),
 ];
 

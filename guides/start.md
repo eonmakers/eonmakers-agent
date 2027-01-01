@@ -20,6 +20,10 @@ For example, after a film's mockup:
 
 When something fails, say what happened in a sentence and fix it. If they must do something, give one small step and say exactly where to click.
 
+## When they paste a link from EonMakers.com
+
+Connect their account, then run `eon work checkout LINK` and read `eon guide link`. Say in a sentence what the project is, then offer the first choices. Never ask them to type a command.
+
 ## Connect their account
 
 Only cloud services need this. Check with `eon auth-status`.
