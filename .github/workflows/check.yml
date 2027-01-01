@@ -118,13 +118,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir package
-          cp README.md LICENSE AGENTS.md package/
+          cp README.md MANUAL.md LICENSE AGENTS.md package/
           if [[ "$RUNNER_OS" == Windows ]]; then
             cp "target/$TARGET/release/eon.exe" package/
-            python -m zipfile -c "eon-$TARGET.zip" package/eon.exe package/LICENSE package/README.md package/AGENTS.md
+            python -m zipfile -c "eon-$TARGET.zip" package/eon.exe package/LICENSE package/README.md package/MANUAL.md package/AGENTS.md
           else
             cp "target/$TARGET/release/eon" package/
-            tar -C package -czf "eon-$TARGET.tar.gz" eon LICENSE README.md AGENTS.md
+            tar -C package -czf "eon-$TARGET.tar.gz" eon LICENSE README.md MANUAL.md AGENTS.md
           fi
       - uses: actions/upload-artifact@v4
         with:

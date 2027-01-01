@@ -2,7 +2,7 @@
 
 Run `eon work steps`. In contribution.json set `buildSteps` to the techniques you used and at least one actual check, in order. Use only those IDs. The requester sees a lesson generated from them.
 
-Report measured usage in usage.json at the folder root, outside items, or use `--usage FILE` for a contribution-only export. See README. Never invent figures or include logs, private text, keys, paths or service details. Usage figures are for Admin Ops only. Never include them in summaries, previews or messages.
+Report measured usage in usage.json at the folder root, outside items, or use `--usage FILE` for a contribution-only export. See MANUAL.md. Never invent figures or include logs, private text, keys, paths or service details. Usage figures are for Admin Ops only. Never include them in summaries, previews or messages.
 
 ```
 tides/

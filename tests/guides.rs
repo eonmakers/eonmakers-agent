@@ -28,7 +28,9 @@ fn words(line: &str) -> Vec<String> {
 #[test]
 fn every_command_in_a_guide_works() {
     let mut tried = 0;
-    for (topic, text) in guides("list-commands") {
+    // In the manual, some commands are inside numbered steps.
+    let manual = fs::read_to_string("MANUAL.md").unwrap().lines().map(str::trim_start).collect::<Vec<_>>().join("\n");
+    for (topic, text) in guides("list-commands").into_iter().chain([("manual".to_string(), manual)]) {
         for block in text.split("```sh\n").skip(1) {
             let block = block.split("```").next().unwrap();
             for command in format!("\n{block}").split("\neon ").skip(1) {
@@ -41,7 +43,8 @@ fn every_command_in_a_guide_works() {
                 }
                 let making = args[0] == "media" && ["video", "image", "speech", "music", "sound"].contains(&args[1].as_str());
                 let mut all: Vec<_> = args.iter().map(String::as_str).collect();
-                all.push(if making { "--dry-run" } else { "--help" });
+                let last = if making { "--dry-run" } else { "--help" };
+                if !all.contains(&last) { all.push(last); }
                 place.eon(&all).good();
                 tried += 1;
             }
@@ -105,6 +108,23 @@ fn local_image_order_and_explicit_choice_are_consistent() {
     let explicit = place.eon(&["media", "image", "--prompt", "A boat", "--out", "boat", "--model", "custom/image", "--dry-run"]).good();
     let body: serde_json::Value = serde_json::from_str(&explicit).unwrap();
     assert_eq!(body["model"], "custom/image");
+}
+
+#[test]
+fn the_readme_needs_no_commands_and_its_links_work() {
+    let [readme, manual, agents] = ["README.md", "MANUAL.md", "AGENTS.md"].map(|f| fs::read_to_string(f).unwrap());
+    for technical in ["```sh", "`eon", "PATH", "terminal", " --"] {
+        assert!(!readme.contains(technical), "the README is for everyone, but has {technical}");
+    }
+    let headings = |text: &str| text.lines().filter_map(|l| l.strip_prefix("## ")).map(|h| h.to_lowercase().replace(' ', "-").replace([',', '.'], "")).collect::<Vec<_>>();
+    for (name, text) in [("README.md", &readme), ("MANUAL.md", &manual), ("AGENTS.md", &agents)] {
+        for link in text.split("](").skip(1).map(|l| l.split(')').next().unwrap()).filter(|l| !l.starts_with("http") && !l.starts_with("mailto:")) {
+            match link.strip_prefix('#') {
+                Some(part) => assert!(headings(text).iter().any(|h| h == part), "{name} has no part called {part}"),
+                None => assert!(std::path::Path::new(link).is_file(), "{name} links to {link}"),
+            }
+        }
+    }
 }
 
 #[test]

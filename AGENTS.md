@@ -2,11 +2,24 @@
 
 Use the installed `eon` command to make something the user can watch, play or explore. Work in the user’s project folder. Keep their original files intact.
 
+## Set it up when asked
+
+If the user asked you to set up EonMakers, do these steps for them. They may never have used a command.
+
+1. Use only the [releases of this repository](https://github.com/eonmakers/eonmakers-agent/releases). Take the newest stable release. If there is none, tell the user that it is a beta and take the newest one that has files for their computer.
+2. Download the archive for their system and `SHA256SUMS`. Stop if the checksum does not match.
+3. Put `eon` (Windows: `eon.exe`) in a folder the user owns, such as `~/.local/bin` or `%LOCALAPPDATA%\Programs\eon`. Never use administrator rights. Ask before you add that folder to their PATH.
+4. Run `eon --version`, then `eon skills install`. If a later session cannot find `eon`, use its full path.
+5. Read `eon guide start` and connect their account as it describes. Only the user may sign in and approve the key.
+6. Tell the user that EonMakers is ready. If the app must be restarted to find the new skill, say so. Ask what they would like to make.
+
+The [user manual](MANUAL.md) has the archive names and the technical details.
+
 ## Start with the brief
 
 Identify the audience, the idea to teach and what the user wants to receive. Ask only about missing details that would change the result. For example, for a lesson about ancient grain stores, you could let the learner record a delivery, distribute grain and check what remains.
 
-Run `eon --version` and `eon guide`. Read the guide that fits the task, then use `--help` on the relevant command. If `eon` is missing and the user asked you to set it up, follow [Set up with an AI assistant](README.md#set-up-with-an-ai-assistant). For someone new, read `eon guide start` first and do the technical steps for them.
+Run `eon --version` and `eon guide`. Read the guide that fits the task, then use `--help` on the relevant command. If `eon` is missing, offer to [set it up](#set-it-up-when-asked). For someone new, read `eon guide start` first and do the technical steps for them.
 
 | The user wants | Start with |
 |---|---|
