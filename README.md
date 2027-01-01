@@ -108,6 +108,29 @@ you’ll send to EonMakers. Wait for my yes, then send it for review.
 
 You see our decision in **Contribute** on [EonMakers.com](https://eonmakers.com/).
 
+## Your free daily credits
+
+EonMakers’ cloud services can make pictures, voices, music and video for you. They use credits, and you get free ones every day.
+
+- **Up to 300 free credits a day.** Sign in to [EonMakers.com](https://eonmakers.com/), or open it while you’re signed in. They’re added on your first visit of the day.
+- **Visit the website to get them.** Using your AI app doesn’t add them.
+- **Free credits fill you up to 1,000.** If you have 850, you get 150. If you already have 1,000 or more, you get none that day, even if you spend some later.
+- **They don’t expire.** If you miss a day, you don’t get that day’s credits later.
+- **A new day starts at midnight UTC.** That’s 11 am in Sydney in summer and 10 am in winter.
+
+**What things cost**
+
+| What you do | Credits |
+|---|---|
+| Plan your work, or make a lab or game on your computer | Free |
+| Make pictures, voices, music or video with our cloud services, also for a film mockup | 1 for every 6 seconds our computers work on it |
+| Download an asset | 1 the first time. The same version is free after that |
+| Download a custom character | 5 the first time |
+
+Our computers’ working time isn’t the length of your film. A short clip can take much longer to make than to watch. If a job fails or you cancel it, you don’t pay for it. Video clips made with free credits have no EonMakers watermark.
+
+Out of credits? You can keep working on your own computer and come back for more the next day.
+
 ## If something goes wrong
 
 It’s always fine to ask. Paste this into your AI app:
@@ -122,7 +145,7 @@ Still stuck? [Ask on Discord](https://discord.gg/myf9RRhfxN).
 
 ## Good to know
 
-- **Cost.** You can work on your own computer without an EonMakers account. EonMakers’ cloud services need an account, and making pictures, voices, music or video with them can use credits. Your AI app has its own price.
+- **Cost.** You can work on your own computer without an EonMakers account. EonMakers’ cloud services need an account and use [credits](#your-free-daily-credits). Your AI app has its own price.
 - **Your work is yours.** You may post it on social media, also on a channel that earns money, with a link to [eonmakers.org](https://eonmakers.org/) in the post or its description. You may also send it to EonMakers.com under our creator terms.
 - **Other commercial use** needs our written permission first. Write to [support@ntense.ai](mailto:support@ntense.ai).
 - **Things made by others.** Assets you download from EonMakers.com keep their own licences. Your AI app can tell you what each one allows and which credits to include.

@@ -173,7 +173,13 @@ eon media image --prompt "A reed boat at dawn" --out boat --dry-run
 
 ## Credits and cloud jobs
 
-Making media or downloading assets can use credits. A new take or a retry can use them again. Ask for a dry run where a command has one.
+Making media or downloading assets can use credits. The README has the [free daily credits and prices](README.md#your-free-daily-credits). A new take or a retry can use credits again. Ask for a dry run where a command has one.
+
+- The daily credits need a visit to the website in a browser. A key, `eon` or an AI app can’t claim them.
+- All your keys share one balance. Credits held by running jobs count toward the 1,000.
+- Before a job starts, its estimated cost is held. You’re charged for the GPU time it used when it succeeds, and the rest is released. A failed or cancelled job releases all of it.
+- If your balance doesn’t cover the estimate, the job is refused.
+- Searching and previewing assets is free. An interrupted download isn’t charged.
 
 ```sh
 eon media models

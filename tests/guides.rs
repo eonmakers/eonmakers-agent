@@ -119,10 +119,10 @@ fn the_readme_needs_no_commands_and_its_links_work() {
     let headings = |text: &str| text.lines().filter_map(|l| l.strip_prefix("## ")).map(|h| h.to_lowercase().replace(' ', "-").replace([',', '.'], "")).collect::<Vec<_>>();
     for (name, text) in [("README.md", &readme), ("MANUAL.md", &manual), ("AGENTS.md", &agents)] {
         for link in text.split("](").skip(1).map(|l| l.split(')').next().unwrap()).filter(|l| !l.starts_with("http") && !l.starts_with("mailto:")) {
-            match link.strip_prefix('#') {
-                Some(part) => assert!(headings(text).iter().any(|h| h == part), "{name} has no part called {part}"),
-                None => assert!(std::path::Path::new(link).is_file(), "{name} links to {link}"),
-            }
+            let (file, part) = link.split_once('#').unwrap_or((link, ""));
+            let file = if file.is_empty() { name } else { file };
+            let Ok(there) = fs::read_to_string(file) else { panic!("{name} links to {link}") };
+            assert!(part.is_empty() || headings(&there).iter().any(|h| h == part), "{file} has no part called {part}");
         }
     }
 }
