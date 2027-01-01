@@ -13,11 +13,28 @@ You can work locally without an EonMakers account. During preview, you need an a
 
 **Using an AI assistant?** Ask it to read [AGENTS.md](AGENTS.md) before starting your project. For example, “Help me make a one-minute film about how early scribes kept track of grain. Show me the storyboard before spending credits.”
 
+## Set up with an AI assistant
+
+Paste this into Codex, Claude, Google Antigravity or another AI app that can work with files on your computer:
+
+> Set up EonMakers Local Agent for me from https://github.com/eonmakers/eonmakers-agent and do the technical steps yourself.
+
+The app may ask before it downloads or installs something. Your browser opens once so that you can sign in and connect.
+
+**Steps for the assistant**
+
+1. Use only the [releases of this repository](https://github.com/eonmakers/eonmakers-agent/releases). Take the newest stable release. If there is none, tell the user that it is a beta and take the newest one that has files for their computer.
+2. Download the archive for their system and `SHA256SUMS`. Stop if the checksum does not match.
+3. Put `eon` (Windows: `eon.exe`) in a folder the user owns, such as `~/.local/bin` or `%LOCALAPPDATA%\Programs\eon`. Never use administrator rights. Ask before you add that folder to their PATH.
+4. Run `eon --version`, then `eon skills install`. If a later session cannot find `eon`, use its full path.
+5. Read `eon guide start` and connect their account as it describes. Only the user may sign in and approve the key.
+6. Tell the user that EonMakers is ready. If the app must be restarted to find the new skill, say so. Ask what they would like to make.
+
 ## Install and connect
 
-Download the archive for your computer from [GitHub Releases](https://github.com/eonmakers/eonmakers-agent/releases). Choose a prerelease only if you want to test a beta. Check the archive against the release’s `SHA256SUMS`, extract it and put `eon` (Windows: `eon.exe`) on your PATH. Run `eon --version` and `eon skills install` to set up your AI tools.
+To do it yourself, download the archive for your computer from [GitHub Releases](https://github.com/eonmakers/eonmakers-agent/releases). Choose a prerelease only if you want to test a beta. Check the archive against the release’s `SHA256SUMS`, extract it and put `eon` (Windows: `eon.exe`) on your PATH. Run `eon --version` and `eon skills install` to set up your AI tools.
 
-Run `eon login` in your own terminal. Sign in on EonMakers, check the eight characters against your terminal, then click **Create key and connect**. Allow local network access if the browser asks. Only approve a request you started. A connected agent can spend your credits. A login expires after five minutes if you leave it unfinished.
+Run `eon login`. Sign in on EonMakers, check that the eight characters match the ones `eon login` shows, then click **Create key and connect**. Allow local network access if the browser asks. Only approve a request you started. A connected agent can spend your credits. A login expires after five minutes if you leave it unfinished.
 
 Over SSH or on a computer without a browser, open [Agent & APIs](https://eonmakers.com/ai-agent/) on a trusted device. Click **Create key**, copy the key once, then paste it at the hidden prompt on the machine that will use it. SSH selects this mode automatically. You can also run `eon login --paste`. Keep keys out of chat, shell commands and shared files.
 

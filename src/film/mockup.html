@@ -174,6 +174,8 @@ section h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; 
     <section>
       <h2>Clips <span class="badge" id="review-count"></span></h2>
       <div class="cliplist" id="cliplist"></div>
+      <div class="review" style="margin-top:8px"><button id="approve-rest" title="Approve every clip you have not reviewed yet">Approve the rest</button></div>
+      <div class="status" id="rest-status"></div>
     </section>
     <section>
       <h2 id="clip-head">Clip</h2>
@@ -603,6 +605,7 @@ function renderClipList() {
     return `<div class="cliprow ${c === S.focus ? "current" : ""}" data-go="${esc(c.id)}"><span class="dot ${r.status}${r.stale ? " stale" : ""}"${r.stale ? ' title="Changed since your last review"' : ""}></span><span>${esc(c.id)}${c.beat ? ` <span class="k">· ${esc(c.beat)}</span>` : ""}</span><span class="t">${fmt(c.start).slice(0, 5)} · ${(c.frames / 24).toFixed(1)}s</span></div>`;
   }).join("");
   const done = ch.clips.filter((c) => reviewOf(c).status === "approved").length;
+  $("approve-rest").disabled = !ch.clips.some((c) => reviewOf(c).status === "pending");
   $("review-count").textContent = `${done}/${ch.clips.length} approved`;
 }
 function renderSide() {
@@ -730,23 +733,39 @@ window.addEventListener("resize", fitStage);
 // A note being written stays while the reader looks at other clips.
 const draftKey = () => chapter().project_id + "/" + S.focus.id;
 $("note").addEventListener("input", () => { S.drafts[draftKey()] = $("note").value; });
-async function saveReview(status) {
-  const c = S.focus, ch = chapter(), key = draftKey();
-  const entry = { project_id: ch.project_id, clip_id: c.id, clip_sha256: c.sha256, status: status || reviewOf(c).status, note: $("note").value };
+/** Save one decision. Returns what went wrong, or nothing. */
+async function sendReview(ch, c, status, note) {
+  const entry = { project_id: ch.project_id, clip_id: c.id, clip_sha256: c.sha256, status, note };
   let res, body;
   try {
     res = await fetch("/api/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(entry) });
     body = await res.json();
   } catch (e) {
     // Nothing was recorded, so the page must not show the decision as made.
-    $("save-status").textContent = "Not saved: this page has stopped. Ask the agent to open the mockup again.";
-    return;
+    return "Not saved: this page has stopped. Ask the agent to open the mockup again.";
   }
-  if (!res.ok) { $("save-status").textContent = "Not saved: " + (body.error || res.statusText); return; }
+  if (!res.ok) return "Not saved: " + (body.error || res.statusText);
   S.review = body;
+}
+async function saveReview(status) {
+  const c = S.focus, key = draftKey();
+  const wrong = await sendReview(chapter(), c, status || reviewOf(c).status, $("note").value);
+  if (wrong) { $("save-status").textContent = wrong; return; }
   delete S.drafts[key];
   renderSide();
   $("save-status").textContent = "Saved";
+}
+/** Approve each clip that waits for a decision. Clips that need changes stay as they are. */
+async function approveRest() {
+  const ch = chapter();
+  let wrong;
+  $("approve-rest").disabled = true;
+  for (const c of ch.clips.filter((c) => reviewOf(c).status === "pending")) {
+    wrong = await sendReview(ch, c, "approved", reviewOf(c).note || "");
+    if (wrong) break;
+  }
+  renderSide();
+  $("rest-status").textContent = wrong || "Saved";
 }
 
 /* ---------- wiring ---------- */
@@ -781,6 +800,7 @@ $("overlay").onclick = () => { S.overlay = !S.overlay; $("overlay").classList.to
 $("text").onclick = () => { S.text = !S.text; $("text").classList.toggle("on", S.text); draw(); };
 $("safe").onclick = () => { S.safe = !S.safe; $("safe").classList.toggle("on", S.safe); draw(); };
 ["approved", "changes", "pending"].forEach((s) => ($("r-" + s).onclick = () => saveReview(s)));
+$("approve-rest").onclick = approveRest;
 $("save").onclick = () => saveReview();
 // Shortcuts own the keyboard: a focused button must not also click on Space or Enter.
 document.addEventListener("keyup", (e) => { if (e.target.tagName === "BUTTON" && (e.code === "Space" || e.key === "Enter")) e.preventDefault(); });

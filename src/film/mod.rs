@@ -67,9 +67,12 @@ pub enum Command {
 #[derive(Args)]
 pub struct Render {
     plan: PathBuf,
-    /// The reviewed mockup. Stops if the plan changed since, or a clip waits for a change
+    /// The reviewed mockup. Only clips approved in it are made
     #[arg(long, value_name = "FOLDER")]
     mockup: Option<PathBuf>,
+    /// Make clips nobody has reviewed. Only when the user chose to skip the mockup
+    #[arg(long, conflicts_with = "mockup")]
+    no_mockup: bool,
     /// Only these clips, such as c01,c04
     #[arg(long, value_delimiter = ',', value_name = "CLIPS")]
     only: Vec<String>,
@@ -134,9 +137,9 @@ pub fn run(command: Command) -> Result<()> {
         }
         Command::Show(Show { folder, web }) => show(&folder, &web)?,
         Command::Review { folder } => mockup::decided(&folder)?,
-        Command::Render(Render { plan: path, mockup, only, dry_run, no_wait }) => {
+        Command::Render(Render { plan: path, mockup, no_mockup, only, dry_run, no_wait }) => {
             ffmpeg::need()?;
-            render::run(&Plan::load(&path)?, &path, &render::Options { only, mockup, dry_run, no_wait })?;
+            render::run(&Plan::load(&path)?, &path, &render::Options { only, mockup, no_mockup, dry_run, no_wait })?;
         }
         Command::Takes { plan } => render::list(&Plan::load(&plan)?, &plan)?,
         Command::Inspect { plan, out, only } => {

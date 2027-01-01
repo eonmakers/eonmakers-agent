@@ -106,3 +106,14 @@ fn local_image_order_and_explicit_choice_are_consistent() {
     let body: serde_json::Value = serde_json::from_str(&explicit).unwrap();
     assert_eq!(body["model"], "custom/image");
 }
+
+#[test]
+fn a_new_user_is_led_and_keeps_the_decisions() {
+    let start = Place::new("start").eon(&["guide", "start"]).good();
+    let skill = fs::read_to_string("skills/eonmakers/SKILL.md").unwrap();
+    let agents = fs::read_to_string("AGENTS.md").unwrap();
+    for text in [&start, &skill, &agents] {
+        assert!(text.contains("two or three numbered") && text.contains("`eon login`") && text.contains("Only the user may"), "{text}");
+    }
+    assert!(skill.contains("eon guide start") && start.contains("Never request, read or display a key"));
+}

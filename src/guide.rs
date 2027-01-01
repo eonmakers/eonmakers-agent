@@ -3,6 +3,7 @@ use crate::Result;
 
 /// Name, when to read it, text.
 pub const GUIDES: &[(&str, &str, &str)] = &[
+    ("start", "leading someone new: choices at each step, connecting their account, sending the work", include_str!("../guides/start.md")),
     ("remote", "private motion rendering and Blender builds", include_str!("../guides/remote.md")),
     ("media", "making, following and saving media; read first", include_str!("../guides/media.md")),
     ("image", "local pictures and edits: Codex CLI, then agy CLI, then FLUX API", include_str!("../guides/image.md")),

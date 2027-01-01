@@ -14,7 +14,8 @@ eon film finish film.mp4 --plan plan.json --out final/film.mp4
 ## Clips
 
 - **Make one clip first**, look at it, then make the rest. Run the command again to carry on after a stop. A clip that is already made is never made again.
-- **To change a clip,** edit its words in the plan and render again. Only that clip is made. If the words were right and only the take was poor, set `"seed": 2` on the clip.
+- **Only approved clips are made.** If the user said they want to skip the mockup, use `--no-mockup` in place of `--mockup mockup`. Never decide that for them, and never approve a clip yourself.
+- **To change a clip,** edit its words in the plan, run the mockup command again and have that clip approved. Then render. Only that clip is made. If the words were right and only the take was poor, set `"seed": 2` on the clip.
 - `eon film takes plan.json` lists every take. To go back to one, or to use a video of your own, set the clip's `"video": "made/clips/FILE.mp4"`.
 
 ## Look at every clip

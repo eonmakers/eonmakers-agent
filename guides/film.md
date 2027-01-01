@@ -6,7 +6,7 @@ Plan the whole film first, and let the user see and hear it before any video is 
 2. **Plan.** Write `plan.json`: `eon guide film-plan`, then `eon guide film-writing` for the shots and `eon guide film-sound` for voices, music and sounds.
 3. **Check.** Fix every error. For each note, fix it or keep it on purpose.
 4. **Pictures and voices.** Make the files the plan names, and look at each picture.
-5. **Mockup.** Show it to the user and work through their notes until every clip is approved.
+5. **Mockup.** Show it to the user and work through their notes until every clip is approved. No clip is made before that.
 6. **Clips and finish.** Make the clips, look at each one, join them and add captions: `eon guide film-clips`.
 
 ```sh
@@ -19,7 +19,7 @@ eon film review mockup
 
 ## The mockup
 
-It records every line and the score, mixes them with the sound cues, and plays the result over the plan's pictures. The page opens in the browser, where the user approves each clip or says what to change.
+It records every line and the score, mixes them with the sound cues, and plays the result over the plan's pictures. The page opens in the browser, where the user approves each clip or says what to change. **Approve the rest** approves every clip they have not reviewed.
 
 - **Read what the command prints.** It names each line that is too long for its place, with the `end_frame` it needs. Move that frame and everything after it, then build again.
 - **A line with a problem** was recorded three times and the best one is used. Fix its text or the voice's recording. These checks hear sound and silence, not words, so ask the user to listen.

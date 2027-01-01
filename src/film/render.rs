@@ -116,6 +116,8 @@ pub struct Options {
     /// Only these clips.
     pub only: Vec<String>,
     pub mockup: Option<PathBuf>,
+    /// The user chose to go without a mockup.
+    pub no_mockup: bool,
     pub dry_run: bool,
     pub no_wait: bool,
 }
@@ -136,10 +138,14 @@ pub fn run(plan: &Plan, path: &Path, options: &Options) -> Result<()> {
     if !unready.is_empty() {
         return Err(unready.join("\n"));
     }
-    if let Some(folder) = &options.mockup {
-        let approved = mockup::agreed(folder, plan, &heard, &files)?;
-        println!("{approved} of {} approved in the mockup", count(plan.clips.len(), "clip"));
-    }
+    let waiting = match &options.mockup {
+        Some(folder) => {
+            let waiting = mockup::waiting(folder, plan, &heard, &files)?;
+            println!("{} of {} approved in the mockup", plan.clips.len() - waiting.len(), count(plan.clips.len(), "clip"));
+            waiting
+        }
+        None => plan.clips.iter().map(|c| c.id.clone()).collect(),
+    };
     let sources = sources(plan, &studio, &files, folder, &heard)?;
     let wanted: Vec<_> = plan.clips.iter().zip(&sources).filter(|(c, _)| options.only.is_empty() || options.only.contains(&c.id)).collect();
     let mut asked = vec![];
@@ -158,6 +164,16 @@ pub fn run(plan: &Plan, path: &Path, options: &Options) -> Result<()> {
             println!("- {}: {}.{slow}", clip.id, reason(&studio.maker.made, &clip.id, request));
         }
         return Ok(());
+    }
+    // In the cloud builder there is no mockup page, so nobody could approve a clip there.
+    if !options.no_mockup && std::env::var_os("NTENSE_BUILDER_SOCKET").is_none() {
+        let held: Vec<_> = asked.iter().map(|(c, _)| c.id.as_str()).filter(|id| waiting.iter().any(|w| w == id)).collect();
+        if !held.is_empty() {
+            return Err(match &options.mockup {
+                Some(folder) => format!("the user has not approved {}. Open the mockup with eon film show {} and ask them to review it", held.join(", "), folder.display()),
+                None => "the user has not approved a mockup. Run eon film mockup, ask them to review it, then add --mockup FOLDER. Use --no-mockup only if they chose to skip it".into(),
+            });
+        }
     }
 
     // Ask for everything first, so that the service can work on several at once.

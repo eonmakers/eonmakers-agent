@@ -250,21 +250,34 @@ fn probe(place: &Place, file: &str, what: &str) -> String {
     String::from_utf8(out.stdout).unwrap().trim().replace("\r\n", "\n")
 }
 
+/// What the user does when they press Approve on a clip.
+fn approve(place: &Place, pages: &Pages, clip: usize) {
+    let clip = &film(place)["clips"][clip];
+    let decision = json!({ "project_id": "clay", "clip_id": clip["id"], "clip_sha256": clip["sha256"], "status": "approved", "note": "" });
+    assert_eq!(post(&pages.running()[0], "/api/review", decision).0, 200);
+}
+
 #[test]
 fn clips_are_made_once_and_joined() {
     if !has_ffmpeg() {
         return;
     }
     let (place, sounds, clips) = (drafted("film-render"), studio(), stage());
-    let _pages = Pages(&place);
+    let pages = Pages(&place);
     let render = |more: &[&str]| place.with(&clips, &[&["film", "render", "plan.json"], more].concat());
     render(&[]).bad("2 lines and the score to make first");
     place.with(&sounds, &BUILD).good();
     let said = render(&["--dry-run", "--mockup", "mock"]).good();
     assert_eq!(said, "0 of 2 clips approved in the mockup\n2 of 2 clips to make, 6.1 s of video\n- c1: new.\n- c2: new.\n");
-    let said = render(&["--only", "c2"]).good();
-    assert!(said.starts_with("c2: made") && !said.contains("\n- "), "{said}");
-    render(&[]).good();
+    render(&[]).bad("the user has not approved a mockup");
+    render(&["--mockup", "mock"]).bad("the user has not approved c1, c2");
+    approve(&place, &pages, 1);
+    render(&["--mockup", "mock"]).bad("the user has not approved c1. Open");
+    assert_eq!(clips.count("POST", "/v1/queue/"), 0, "nothing is asked for without approval");
+    let said = render(&["--mockup", "mock", "--only", "c2"]).good();
+    assert!(said.contains("\nc2: made") && !said.contains("\n- "), "{said}");
+    approve(&place, &pages, 0);
+    render(&["--mockup", "mock"]).good();
     let asked = clips.all("POST", "/v1/queue/ntense/video");
     assert_eq!(asked.len(), 2);
     let first = asked[0].json();
@@ -279,7 +292,8 @@ fn clips_are_made_once_and_joined() {
     let said = render(&["--dry-run"]).good();
     assert_eq!(said, "1 of 2 clips to make, 3.0 s of video\n- c2: changed since its last take: its description (1 take before).\n");
     place.eon(&["film", "assemble", "plan.json", "--out", "film.mp4"]).bad("not made as the plan is now: c2");
-    render(&[]).good();
+    render(&["--mockup", "mock", "--no-mockup"]).bad("cannot be used with");
+    render(&["--no-mockup"]).good();
     let again = clips.all("POST", "/v1/queue/ntense/video");
     assert!(again.len() == 3 && again[2].json()["seed"] != again[0].json()["seed"]);
     let takes = place.eon(&["film", "takes", "plan.json"]).good();
@@ -315,7 +329,7 @@ fn a_film_is_inspected_and_finished() {
     let (place, sounds, clips) = (drafted("film-finish"), studio(), stage());
     let _pages = Pages(&place);
     place.with(&sounds, &BUILD).good();
-    place.with(&clips, &["film", "render", "plan.json"]).good();
+    place.with(&clips, &["film", "render", "plan.json", "--no-mockup"]).good();
     let said = place.eon(&["film", "inspect", "plan.json", "--out", "sheets"]).good();
     assert!(said.contains("- should read: Grain") && !said.contains("hiss") && !said.contains("silent"), "{said}");
     assert_eq!(names(&place.path("sheets")), ["c1.jpg", "c2.jpg"]);

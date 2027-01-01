@@ -129,8 +129,8 @@ fn identities(plan: &Plan, heard: &Heard, followed: &Sound, files: &HashMap<Stri
     Ok(hashes)
 }
 
-/// Check that a mockup shows this plan as it is now and that no clip waits for a change. Returns how many are approved.
-pub fn agreed(folder: &Path, plan: &Plan, heard: &Heard, files: &HashMap<String, PathBuf>) -> Result<usize> {
+/// Check that a mockup shows this plan as it is now and that no clip waits for a change. Returns the clips that nobody has approved yet.
+pub fn waiting(folder: &Path, plan: &Plan, heard: &Heard, files: &HashMap<String, PathBuf>) -> Result<Vec<String>> {
     let (film, review) = (load(&folder.join(FILM))?, decisions(folder)?);
     let chapter = film["chapters"].as_array().into_iter().flatten().find(|c| c["project_id"] == plan.project_id.as_str());
     let shown = chapter.and_then(|c| c["clips"].as_array()).ok_or_else(|| format!("the mockup in {} is of another film", folder.display()))?;
@@ -142,11 +142,11 @@ pub fn agreed(folder: &Path, plan: &Plan, heard: &Heard, files: &HashMap<String,
         return Err(format!("the plan changed after the mockup was made ({}). Run eon film mockup again and have it reviewed", if changed.is_empty() { "its clips".into() } else { changed.join(", ") }));
     }
     let decided = |id: &str| &review[&plan.project_id][id];
-    let waiting: Vec<_> = now.iter().filter(|(id, _)| decided(id)["status"] == "changes").map(|n| n.0).collect();
-    if !waiting.is_empty() {
-        return Err(format!("the reviewer asked for changes to {}. See eon film review. Change the plan, build the mockup again and have those clips reviewed", waiting.join(", ")));
+    let refused: Vec<_> = now.iter().filter(|(id, _)| decided(id)["status"] == "changes").map(|n| n.0).collect();
+    if !refused.is_empty() {
+        return Err(format!("the reviewer asked for changes to {}. See eon film review. Change the plan, build the mockup again and have those clips reviewed", refused.join(", ")));
     }
-    Ok(now.iter().filter(|(id, hash)| decided(id)["status"] == "approved" && decided(id)["clip_sha256"] == **hash).count())
+    Ok(now.iter().filter(|(id, hash)| decided(id)["status"] != "approved" || decided(id)["clip_sha256"] != **hash).map(|n| n.0.to_string()).collect())
 }
 
 fn chapter(plan: &Plan, path: &Path, media: &mut Media) -> Result<Value> {
