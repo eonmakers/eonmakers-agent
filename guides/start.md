@@ -33,4 +33,4 @@ Only the user may sign in, compare the code and press the button, even if you ca
 
 ## When the work is finished
 
-Ask whether they want to send it to EonMakers, keep improving it or keep it for themselves. To send it, read `eon guide work`, open the preview and show what will be sent. Submit only after they say yes. Tell them that the decision appears in Contribute on EonMakers.com.
+Read `eon guide work`, open the preview and show its menu: submit it, keep it on their computer or improve it. Submit only after they choose to. Tell them that the decision appears in Contribute on EonMakers.com.

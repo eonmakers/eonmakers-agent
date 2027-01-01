@@ -31,7 +31,15 @@ eon work status
 
 1. Use `eon work find` to fill in event and term IDs in `about`.
 2. Run `eon work check FOLDER` and `eon work preview FOLDER`. Test touch and keys on phone and desktop. Watch films through. Check each voice and captions without changing the site language.
-3. Explain sharing. Default is on. `--private-source` archives privately without reuse. `--no-share` sends finished files only. Ask before sending.
+3. Explain sharing. Default is on. `--private-source` archives privately without reuse. `--no-share` sends finished files only.
+4. When the check is clean, say what would be sent, show this menu in their language and wait:
+
+> Your preview is ready: LINK
+> 1. **Submit it** to EonMakers for review
+> 2. **Keep it on my computer** and don't submit
+> 3. **Improve it:** tell me what to change
+
+Submit only after 1. Check, preview and ask again after every revision.
 
 ## Change something that is there
 
@@ -80,4 +88,4 @@ Run `eon work checkout LINK` from the project root with your own account. Work i
 
 Improve the work within the brief. For a change to the brief use `eon work propose FOLDER "proposed change"`. Run `eon work sync FOLDER` to check proposalAccepted and before returning work. Only apply approved changes. The claim lasts 24 hours.
 
-Automatically check and preview. Ask the co-maker to choose **1. Suggest changes** or **2. Submit to EonMakers for review**. After approval run `eon work submit FOLDER --private-source` unless sharing was authorised. Fix check or server errors where possible. Explain unresolved issues. Recheck and preview every revision and wait for fresh approval. The requester decides on release.
+Check and preview, then show the menu above. After approval run `eon work submit FOLDER --private-source` unless sharing was authorised. Fix check or server errors where possible. Explain unresolved issues. The requester decides on release.
