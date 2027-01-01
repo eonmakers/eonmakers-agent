@@ -48,7 +48,7 @@ eon work show game/first-rains
 eon work show game/first-rains --out better
 ```
 
-Read the saved files and notes. Keep `rights.json` and `base`. Update every language. A game or lab with `run.site` uses site code. Change its words, picture or links, or make a new page for new play.
+Only one person builds a work at a time. If the service answers `claimed`, tell the user that someone else is building the next version, and wait until it is out. Read the saved files and notes. Keep `rights.json` and `base`. Update every language. A game or lab with `run.site` uses site code. Change its words, picture or links, or make a new page for new play.
 
 For a big game, the code and models stay private. Offer a single feature or a different game. Never rebuild it. Edit words, picture or links, or supply a small addition in `feature/` within the limits printed by `eon work show`. Explain what to integrate, where and how to test it in the summary.
 

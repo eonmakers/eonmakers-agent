@@ -209,7 +209,9 @@ eon work progress FOLDER "The model is ready. Next is the sound."
 eon work give-up FOLDER
 ```
 
-`progress` shows your last step in Projects. `give-up` takes the project off the dashboard, or frees a request for someone else. It leaves your files alone.
+`progress` shows your last step in Projects. `give-up` takes the project off the dashboard, frees a request for someone else, or turns a build plan back into a draft. It leaves your files alone.
+
+A build plan starts from a published work, and nobody else can build that work for 24 hours after you open its link. Before you send it, list the finished changes and what still works in `plan` in `contribution.json`, with the ids from `brief.json`. `eon work sync FOLDER` opens the plan again, for example after a review asks for changes.
 
 In `contribution.json`, set `buildSteps` to the steps you used, in order. Include at least one technique and one check. For example, `["blender", "blender-render", "ffmpeg", "test-playback"]` describes an animation rendered in Blender, encoded in FFmpeg and checked by playing it back. The dashboard explains each step using fixed text. `eon work steps` lists them all.
 

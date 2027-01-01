@@ -17,6 +17,13 @@ fn library() -> Service {
         ("GET", "/v1/assets/row-boat") => Ok(answer(200, json!({ "id": "row-boat", "version": 2, "files": [{ "name": "model.glb", "bytes": 4, "sha256": "x", "url": "assets/row-boat/2/model.glb" }] }))),
         ("GET", "/v1/assets/bad-one") => Ok(answer(200, json!({ "id": "bad-one", "version": 1, "files": [{ "name": "../../out.glb", "bytes": 4, "url": "assets/bad-one/1/x" }] }))),
         ("GET", "/v1/assets/row-boat/2/model.glb") => Ok(Some((200, vec![], b"glTF".to_vec()))),
+        _ => gold(seen),
+    })
+}
+
+/// A published work, with its files.
+fn gold(seen: &Seen) -> Result<Answer, ()> {
+    match (seen.method.as_str(), seen.path.as_str()) {
         ("GET", "/v1/works/event/gold") => Ok(answer(200, json!({ "item": "event/gold", "version": 3, "data": { "format": 1, "kind": "event", "id": "gold", "cover": "media/gold/thumb.webp", "gallery": ["media/gold/map.webp"] },
             "words": { "en": { "title": "Gold" }, "es": { "title": "Oro" } }, "notes": ["1 file is not shared"],
             "files": [{ "path": "media/gold/thumb.webp", "sha256": sha("cover"), "bytes": 5, "role": "finished", "maker": "EonMakers", "source": "generated", "licence": "EonMakers library", "share": true, "url": format!("http://{}/open/thumb.webp", seen.headers["host"]) },
@@ -25,7 +32,7 @@ fn library() -> Service {
         ("GET", "/open/thumb.webp") => Ok(Some((200, vec![], b"cover".to_vec()))),
         ("GET", path) if path == format!("/v1/works/event/gold/files/{}", sha("new")) => Ok(Some((200, vec![], b"new".to_vec()))),
         _ => Err(()),
-    })
+    }
 }
 
 #[test]
@@ -313,6 +320,47 @@ fn a_project_from_the_dashboard_is_told_about_and_given_up() {
     place.with(&service, &["work", "submit", "tides"]).good();
     let sent = seen.lock().unwrap().clone();
     assert_eq!((&sent["project"], &sent["contribution"]["project"]), (&json!(own), &Value::Null));
+}
+
+#[test]
+fn a_build_plan_starts_from_the_published_work_and_is_gone_through_before_sending() {
+    let (place, id) = (Place::new("plan"), "12345678-aaaa-4bbb-8000-123456789abd");
+    let (fix, idea, like) = ("11111111-aaaa-4bbb-8000-000000000001", "11111111-aaaa-4bbb-8000-000000000002", "11111111-aaaa-4bbb-8000-000000000003");
+    let (seen, version) = (Arc::new(Mutex::new(Value::Null)), Arc::new(Mutex::new(3)));
+    let (body, now) = (seen.clone(), version.clone());
+    let service = Service::new(move |seen, _| match (seen.method.as_str(), seen.path.as_str()) {
+        ("GET", path) if path == format!("/v1/contributions/projects/{id}") => Ok(answer(200, json!({ "plan": id, "item": "event/gold", "version": *now.lock().unwrap(), "title": "Gold, version 4", "kind": "event", "note": "", "expires": "2027-01-02T10:00:00Z",
+            "contribution": null, "change": [{ "id": fix, "text": "Make the map larger." }, { "id": idea, "text": "Show a pan." }], "keep": [{ "id": like, "text": "The short title." }], "alsoLiked": [] }))),
+        ("POST", "/v1/contributions") => { *body.lock().unwrap() = seen.json(); Ok(answer(201, json!({ "missing": [] }))) }
+        ("POST", path) if path.ends_with("/submit") => Ok(answer(200, json!({ "status": "in_review" }))),
+        ("DELETE", path) if path == format!("/v1/contributions/projects/{id}") => Ok(answer(200, json!({ "ok": true, "draft": true }))),
+        _ => gold(seen),
+    });
+    let said = place.with(&service, &["work", "checkout", &format!("https://eonmakers.com/contribute/{id}"), "--out", "next"]).good();
+    assert!(said.contains("Nobody else can build this work until 2027-01-02"), "{said}");
+    let list = || serde_json::from_str::<Value>(&place.read("next/contribution.json")).unwrap();
+    let mut c = list();
+    assert_eq!((&c["project"], &c["plan"], &c["items"]), (&json!(id), &json!({ "done": [], "kept": [] }), &json!([{ "item": "event/gold", "change": "update", "base": 3 }])));
+    assert_eq!(place.read("next/items/event/gold/project/plan.md"), "new", "the work as it is now");
+    c["summary"] = json!("The map is larger.");
+    c["buildSteps"] = json!(["editing", "test-review"]);
+    for lang in ["pt-BR", "id", "hi", "zh-Hans", "zh-Hant"] { place.write(&format!("next/items/event/gold/words/{lang}.json"), r#"{"title":"Gold"}"#); }
+    let mut with = |plan: Value| { c["plan"] = plan; place.write("next/contribution.json", c.to_string()); };
+    with(json!({ "done": [], "kept": [] }));
+    place.with(&service, &["work", "submit", "next"]).bad("go through the changes");
+    with(json!({ "done": [fix], "kept": [] }));
+    place.with(&service, &["work", "submit", "next"]).bad("The short title.");
+    with(json!({ "done": [like], "kept": [like] }));
+    place.with(&service, &["work", "submit", "next"]).bad("not in brief.json");
+    with(json!({ "done": [fix], "kept": [like] }));
+    place.with(&service, &["work", "submit", "next"]).good();
+    let sent = seen.lock().unwrap().clone();
+    assert_eq!((&sent["project"], &sent["plan"], &sent["contribution"]["plan"]), (&json!(id), &json!({ "done": [fix], "kept": [like] }), &Value::Null));
+    // After a review: the same folder, for another 24 hours. A newer version needs a new one.
+    assert!(place.with(&service, &["work", "sync", "next"]).good().contains("until 2027-01-02"));
+    *version.lock().unwrap() = 4;
+    place.with(&service, &["work", "sync", "next"]).bad("new folder");
+    assert!(place.with(&service, &["work", "give-up", "next"]).good().contains("draft again"));
 }
 
 #[test]
