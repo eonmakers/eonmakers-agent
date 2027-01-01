@@ -106,7 +106,7 @@ My work is finished. Check it, then show me in plain words exactly what
 you’ll send to EonMakers. Wait for my yes, then send it for review.
 ```
 
-You see our decision in **Contribute** on [EonMakers.com](https://eonmakers.com/).
+You see our decision in **Projects** on [EonMakers.com](https://eonmakers.com/).
 
 ## Your free daily credits
 
