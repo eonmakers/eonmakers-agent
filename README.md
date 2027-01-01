@@ -1,7 +1,5 @@
 # EonMakers AI Agent
 
-**Public beta**
-
 *The Source Code of Civilization*
 Decode civilization. Create the future.
 
@@ -34,7 +32,7 @@ Copy this text. Click the message box in your AI app, paste, and press Enter.
 ```text
 Set up EonMakers Local Agent for me from
 https://github.com/eonmakers/eonmakers-agent
-Follow the instructions there, use the newest version, even if it’s a beta,
+Follow the instructions there, use the latest stable release,
 and add EonMakers to this app. Then open the EonMakers sign-in page in my
 browser and show me the code to check.
 I’m new to this, so please do the technical steps yourself and explain
